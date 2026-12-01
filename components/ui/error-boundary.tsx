@@ -3,30 +3,8 @@
 import { catchError, type ErrorInfo } from "next/error";
 import { useEffect, useState } from "react";
 
+import { KIND_COPY } from "@/components/ui/source-error";
 import { AniListError } from "@/lib/anilist-errors";
-
-const KIND_COPY: Record<AniListError["kind"], { title: string; body: string }> = {
-  rate_limited: {
-    title: "Rate limited",
-    body: "Too many requests. Retrying shortly.",
-  },
-  outage: {
-    title: "Source unavailable",
-    body: "AniList is down right now. Try again in a moment.",
-  },
-  circuit_open: {
-    title: "Taking a pause",
-    body: "AniList is cooling down after errors. Retrying shortly.",
-  },
-  graphql: {
-    title: "Unexpected response",
-    body: "The source returned something we could not read.",
-  },
-  network: {
-    title: "Could not reach the source",
-    body: "Check your connection and try again.",
-  },
-};
 
 function RateLimitCountdown({ seconds, onTick }: { seconds: number; onTick: () => void }) {
   const [remaining, setRemaining] = useState(seconds);
@@ -58,6 +36,10 @@ function RateLimitCountdown({ seconds, onTick }: { seconds: number; onTick: () =
 
 function ErrorFallback(props: { title: string }, { error, retry }: ErrorInfo) {
   const err = error as Error & { digest?: string };
+  // This label only lands for an error thrown by a Client Component: one thrown
+  // from a Server Component reaches us as a generic message plus a `digest`.
+  // Degraded reads are rendered as <SourceErrorPanel> on the server instead
+  // (features/anime/lib/safe-read.ts) so the copy below still shows up.
   const anilistErr = err instanceof AniListError ? err : null;
   const copy = anilistErr ? KIND_COPY[anilistErr.kind] : null;
 
@@ -103,4 +85,5 @@ function ErrorFallback(props: { title: string }, { error, retry }: ErrorInfo) {
   );
 }
 
+/** Boundary for anything that can still *throw*: a retryable panel with a digest. */
 export const ErrorBoundary = catchError(ErrorFallback);

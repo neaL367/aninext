@@ -2,8 +2,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { SourceErrorPanel } from "@/components/ui/source-error";
 import { getAnimePageBatch } from "@/features/anime/anime-queries";
 import { getMediaTitle } from "@/features/anime/lib/media-helpers";
+import { safeRead } from "@/features/anime/lib/safe-read";
 
 import { AnimeAiringSchedule, AnimeAiringScheduleSkeleton } from "./anime-airing-schedule";
 import { AnimeCharacters, AnimeCharactersSkeleton } from "./anime-characters";
@@ -15,10 +17,22 @@ import { AnimeTrailer, AnimeTrailerSkeleton } from "./anime-trailer";
 import { GenreList } from "./genre-pills";
 import { SectionHeader } from "./section-header";
 
-export async function AnimeDetail({ id }: { id: number | null }) {
+/**
+ * Resolves the shared detail batch once and hands its sections down. The hero
+ * (`AnimeHeroSection`) reads the same cached entry, so the page still costs one
+ * origin call; what this buys is a single `notFound()` decision and a single
+ * degraded panel for both Suspense boundaries below.
+ */
+export async function AnimeDetailBot({ id }: { id: number | null }) {
   if (id === null) notFound();
+  const result = await safeRead(() => getAnimePageBatch(id));
+  if ("error" in result) return <SourceErrorPanel info={result.error} />;
+  if (!result.data.media) notFound();
+  return <AnimeDetail batch={result.data} />;
+}
 
-  const { media } = await getAnimePageBatch(id);
+export function AnimeDetail({ batch }: { batch: Awaited<ReturnType<typeof getAnimePageBatch>> }) {
+  const { media, characters, recommendations, airingSchedule, relations, staff } = batch;
   if (!media) notFound();
 
   return (
@@ -45,7 +59,7 @@ export async function AnimeDetail({ id }: { id: number | null }) {
             <SectionHeader title="Characters and voices" />
             <ErrorBoundary title="Characters failed to load">
               <Suspense fallback={<AnimeCharactersSkeleton />}>
-                <CharactersSection id={id} />
+                <AnimeCharacters edges={characters} />
               </Suspense>
             </ErrorBoundary>
           </section>
@@ -54,7 +68,7 @@ export async function AnimeDetail({ id }: { id: number | null }) {
             <SectionHeader title="More like this" />
             <ErrorBoundary title="Recommendations failed to load">
               <Suspense fallback={<AnimeRecommendationsSkeleton />}>
-                <RecommendationsSection id={id} />
+                <AnimeRecommendations nodes={recommendations} />
               </Suspense>
             </ErrorBoundary>
           </section>
@@ -64,7 +78,7 @@ export async function AnimeDetail({ id }: { id: number | null }) {
           <section aria-label="Airing schedule">
             <ErrorBoundary title="Schedule failed to load">
               <Suspense fallback={<AnimeAiringScheduleSkeleton />}>
-                <AiringSection id={id} />
+                <AnimeAiringSchedule nodes={airingSchedule} />
               </Suspense>
             </ErrorBoundary>
           </section>
@@ -73,7 +87,7 @@ export async function AnimeDetail({ id }: { id: number | null }) {
             <SectionHeader title="Related" />
             <ErrorBoundary title="Related anime failed to load">
               <Suspense fallback={<AnimeRelationsSkeleton />}>
-                <RelationsSection id={id} />
+                <AnimeRelations edges={relations} />
               </Suspense>
             </ErrorBoundary>
           </section>
@@ -82,7 +96,7 @@ export async function AnimeDetail({ id }: { id: number | null }) {
             <SectionHeader title="Staff" />
             <ErrorBoundary title="Staff failed to load">
               <Suspense fallback={<AnimeStaffSkeleton />}>
-                <StaffSection id={id} />
+                <AnimeStaff edges={staff} />
               </Suspense>
             </ErrorBoundary>
           </section>
@@ -95,31 +109,6 @@ export async function AnimeDetail({ id }: { id: number | null }) {
       </div>
     </div>
   );
-}
-
-async function CharactersSection({ id }: { id: number }) {
-  const { characters } = await getAnimePageBatch(id);
-  return <AnimeCharacters edges={characters} />;
-}
-
-async function RecommendationsSection({ id }: { id: number }) {
-  const { recommendations } = await getAnimePageBatch(id);
-  return <AnimeRecommendations nodes={recommendations} />;
-}
-
-async function AiringSection({ id }: { id: number }) {
-  const { airingSchedule } = await getAnimePageBatch(id);
-  return <AnimeAiringSchedule nodes={airingSchedule} />;
-}
-
-async function RelationsSection({ id }: { id: number }) {
-  const { relations } = await getAnimePageBatch(id);
-  return <AnimeRelations edges={relations} />;
-}
-
-async function StaffSection({ id }: { id: number }) {
-  const { staff } = await getAnimePageBatch(id);
-  return <AnimeStaff edges={staff} />;
 }
 
 export function AnimeDetailSkeleton() {

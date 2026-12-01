@@ -37,41 +37,29 @@ export default function HomePage() {
             </ErrorBoundary>
           }
         >
-          <ErrorBoundary title="Trending failed to load">
-            <Suspense fallback={<HomeSectionSkeleton kind="row" />}>
-              <HomeTrending />
-            </Suspense>
-          </ErrorBoundary>
+          <Suspense fallback={<HomeSectionSkeleton kind="row" />}>
+            <HomeTrending />
+          </Suspense>
 
-          <ErrorBoundary title="This season failed to load">
-            <Suspense fallback={<HomeSectionSkeleton kind="mosaic" />}>
-              <HomeSeason />
-            </Suspense>
-          </ErrorBoundary>
+          <Suspense fallback={<HomeSectionSkeleton kind="mosaic" />}>
+            <HomeSeason />
+          </Suspense>
 
-          <ErrorBoundary title="Tonight failed to load">
-            <Suspense fallback={<AiringHomeSectionSkeleton />}>
-              <HomeTonight />
-            </Suspense>
-          </ErrorBoundary>
+          <Suspense fallback={<AiringHomeSectionSkeleton />}>
+            <HomeTonight />
+          </Suspense>
 
-          <ErrorBoundary title="Ranking failed to load">
-            <Suspense fallback={<HomeSectionSkeleton kind="list" />}>
-              <HomeRanking />
-            </Suspense>
-          </ErrorBoundary>
+          <Suspense fallback={<HomeSectionSkeleton kind="list" />}>
+            <HomeRanking />
+          </Suspense>
 
-          <ErrorBoundary title="Upcoming failed to load">
-            <Suspense fallback={<HomeSectionSkeleton kind="wide" />}>
-              <HomeUpcoming />
-            </Suspense>
-          </ErrorBoundary>
+          <Suspense fallback={<HomeSectionSkeleton kind="wide" />}>
+            <HomeUpcoming />
+          </Suspense>
 
-          <ErrorBoundary title="Genres failed to load">
-            <Suspense fallback={<HomeSectionSkeleton kind="wide" />}>
-              <HomeGenres />
-            </Suspense>
-          </ErrorBoundary>
+          <Suspense fallback={<HomeSectionSkeleton kind="wide" />}>
+            <HomeGenres />
+          </Suspense>
         </HomeFeaturedShell>
       </PageTransition>
     </ErrorBoundary>

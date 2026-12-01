@@ -5,6 +5,7 @@ import { ViewTransition } from "react";
 import { preload } from "react-dom";
 
 import { MediaImage } from "@/components/ui/media-image";
+import { SourceErrorPanel } from "@/components/ui/source-error";
 import { getAnimePageBatch } from "@/features/anime/anime-queries";
 import {
   formatFormat,
@@ -15,6 +16,7 @@ import {
   getStreamingLinks,
   stripHtml,
 } from "@/features/anime/lib/media-helpers";
+import { safeRead } from "@/features/anime/lib/safe-read";
 import { cn } from "@/lib/utils";
 
 import { MediaScore } from "./media-score";
@@ -24,9 +26,10 @@ import type { Media } from "@/features/anime/types/anime";
 export async function AnimeHeroSection({ id }: { id: number | null }) {
   if (id === null) notFound();
 
-  const { media } = await getAnimePageBatch(id);
-  if (!media) notFound();
-  return <AnimeHero media={media} />;
+  const result = await safeRead(() => getAnimePageBatch(id));
+  if ("error" in result) return <SourceErrorPanel info={result.error} />;
+  if (!result.data.media) notFound();
+  return <AnimeHero media={result.data.media} />;
 }
 
 export function AnimeHero({ media }: { media: Media }) {

@@ -1,7 +1,14 @@
 import { io } from "next/cache";
 
-import { getGenres, getHomeBucket, getHomeFeed } from "@/features/anime/anime-queries";
+import { SourceErrorPanel } from "@/components/ui/source-error";
+import {
+  getGenres,
+  getHomeBucket,
+  getHomeFeed,
+  type HomeFeed,
+} from "@/features/anime/anime-queries";
 import { FILTER_ADULT_GENRES } from "@/features/anime/lib/filter-constants";
+import { safeRead } from "@/features/anime/lib/safe-read";
 
 import { AiringHomeSection } from "./airing-home-section";
 import { HeroCarousel } from "./hero-carousel";
@@ -31,42 +38,58 @@ export function HomeFeaturedShell({
 }
 
 // Every section reads the same cached feed, so the homepage costs one upstream
-// request per 5-minute window instead of four.
-export async function HomeHero() {
+// request per hourly bucket (see getHomeBucket) instead of six. Each section
+// converts a degraded read into a typed panel rather than a thrown error.
+async function readHomeFeed(
+  title: string,
+): Promise<{ error: React.ReactNode; feed: HomeFeed | null }> {
   await io();
-  const { trending } = await getHomeFeed(getHomeBucket());
-  const items = trending.slice(0, 5);
+  const result = await safeRead(() => getHomeFeed(getHomeBucket()));
+  if ("error" in result) {
+    return { error: <SourceErrorPanel key={title} info={result.error} />, feed: null };
+  }
+  return { error: null, feed: result.data };
+}
+
+export async function HomeHero() {
+  const { error, feed } = await readHomeFeed("Featured");
+  if (error || !feed) return error;
+  const items = feed.trending.slice(0, 5);
   return items.length > 0 ? <HeroCarousel items={items} /> : null;
 }
 
 export async function HomeTrending() {
-  await io();
-  const { trending } = await getHomeFeed(getHomeBucket());
-  return <TrendingIndex items={trending.slice(0, 7)} />;
+  const { error, feed } = await readHomeFeed("Trending");
+  if (error || !feed) return error;
+  return <TrendingIndex items={feed.trending.slice(0, 7)} />;
 }
 
 export async function HomeSeason() {
-  await io();
-  const { popular } = await getHomeFeed(getHomeBucket());
-  return <SeasonMosaic title="This season" href="/anime/popular" items={popular.slice(0, 5)} />;
+  const { error, feed } = await readHomeFeed("This season");
+  if (error || !feed) return error;
+  return (
+    <SeasonMosaic title="This season" href="/anime/popular" items={feed.popular.slice(0, 5)} />
+  );
 }
 
 export async function HomeTonight() {
-  await io();
-  const { airingSchedules } = await getHomeFeed(getHomeBucket());
-  return <AiringHomeSection schedules={airingSchedules} />;
+  const { error, feed } = await readHomeFeed("Tonight");
+  if (error || !feed) return error;
+  return <AiringHomeSection schedules={feed.airingSchedules} />;
 }
 
 export async function HomeRanking() {
-  await io();
-  const { top100 } = await getHomeFeed(getHomeBucket());
-  return <RankingList title="Top 100" href="/anime/top100" items={top100} />;
+  const { error, feed } = await readHomeFeed("Ranking");
+  if (error || !feed) return error;
+  return <RankingList title="Top 100" href="/anime/top100" items={feed.top100} />;
 }
 
 export async function HomeUpcoming() {
-  await io();
-  const { upcoming } = await getHomeFeed(getHomeBucket());
-  return <UpcomingStrip title="Coming soon" href="/anime/upcoming" items={upcoming.slice(0, 4)} />;
+  const { error, feed } = await readHomeFeed("Coming soon");
+  if (error || !feed) return error;
+  return (
+    <UpcomingStrip title="Coming soon" href="/anime/upcoming" items={feed.upcoming.slice(0, 4)} />
+  );
 }
 
 export async function HomeGenres() {

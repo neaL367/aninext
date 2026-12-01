@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { PageTransition } from "@/components/ui/crossfade";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { getAnimeMetadata } from "@/features/anime/anime-metadata";
-import { AnimeDetail, AnimeDetailSkeleton } from "@/features/anime/components/anime-detail";
+import { AnimeDetailBot, AnimeDetailSkeleton } from "@/features/anime/components/anime-detail";
 import { AnimeHeroSection, AnimeHeroSkeleton } from "@/features/anime/components/anime-hero";
 
 import type { Metadata } from "next";
@@ -40,7 +40,7 @@ export default function AnimeDetailPage({ params }: PageProps<"/anime/[id]">) {
         <Suspense fallback={<AnimeDetailSkeleton />}>
           {params.then(({ id }) => (
             <PageTransition>
-              <AnimeDetail id={parseAnimeId(id)} />
+              <AnimeDetailBot id={parseAnimeId(id)} />
             </PageTransition>
           ))}
         </Suspense>

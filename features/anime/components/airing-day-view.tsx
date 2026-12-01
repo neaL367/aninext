@@ -1,32 +1,28 @@
-import { io } from "next/cache";
-import { redirect } from "next/navigation";
-
 import { Crossfade } from "@/components/ui/crossfade";
+import { SourceErrorPanel } from "@/components/ui/source-error";
 import { getAiringWeek } from "@/features/anime/anime-queries";
-import { localDateStr } from "@/features/anime/lib/media-helpers";
+import { createAiringContext } from "@/features/anime/lib/airing";
+import { safeRead } from "@/features/anime/lib/safe-read";
 
 import { AiringDayStrip, AiringDayStripSkeleton } from "./airing-day-strip";
 import { AiringNow, AiringNowSkeleton } from "./airing-now";
 import { AiringTimeline, AiringTimelineSkeleton } from "./airing-timeline";
 
-import type { Route } from "next";
-
-export async function AiringDayView(props: { day?: string; offsetMinutes?: number }) {
-  // The "today" fallback below reads the current date, which must not be captured
-  // into the static shell — keep this subtree out of prerendering so the redirect
-  // and day computation happen per request. (Suspends during prerender; the page
-  // skeleton ships as the shell and this streams in.)
-  await io();
-
-  const serverToday = localDateStr();
-  const day = props.day ?? serverToday;
-  if (!props.day) {
-    redirect(`/airing/${day}` as Route);
-  }
+export async function AiringDayView(props: { day: string; offsetMinutes?: number }) {
+  const { day } = props;
+  // The only place the clock is read. `getAiringWeek` is cached, and a cached
+  // body cannot read "today" — it would capture the day it first ran and keep
+  // anchoring on it forever. So the caller resolves it and passes it down.
+  const context = createAiringContext(day, props.offsetMinutes);
 
   // One week-long fetch covers the rail AND the selected day — switching days
   // (within the week) re-renders from this cached slice instead of re-fetching.
-  const week = await getAiringWeek(day, props.offsetMinutes);
+  // The route resolves an invalid/missing day to a redirect before rendering
+  // this, so a failure here is the source being down, never a bad URL.
+  const result = await safeRead(() => getAiringWeek(day, props.offsetMinutes, context.today));
+  if ("error" in result) return <SourceErrorPanel info={result.error} />;
+
+  const week = result.data;
   const schedules = week.schedules[day] ?? [];
 
   return (
@@ -36,16 +32,16 @@ export async function AiringDayView(props: { day?: string; offsetMinutes?: numbe
       <AiringDayStrip
         currentDay={day}
         week={week.days}
-        today={week.today}
+        today={context.today}
         schedules={schedules}
-        context={week.context}
+        context={context}
       />
 
       {/* Keyed by day: only the day-dependent content remounts and crossfades. */}
       <Crossfade key={day}>
         <div className="space-y-10">
-          <AiringNow schedules={schedules} offsetMinutes={week.context.offsetMinutes} />
-          <AiringTimeline day={day} schedules={schedules} context={week.context} />
+          <AiringNow schedules={schedules} offsetMinutes={context.offsetMinutes} />
+          <AiringTimeline day={day} schedules={schedules} context={context} />
         </div>
       </Crossfade>
     </div>
