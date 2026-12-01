@@ -1,12 +1,18 @@
 import { cn } from "@/lib/utils";
 
 export function SectionHeader({
+  id,
   index,
   title,
   description,
   action,
   className,
 }: {
+  /**
+   * Anchors the section's heading so the wrapping <section aria-labelledby>
+   * resolves. Without it the landmark is announced with no name.
+   */
+  id?: string;
   index?: string;
   title: string;
   description?: string;
@@ -28,7 +34,9 @@ export function SectionHeader({
               {index}
             </span>
           )}
-          <h2 className="display text-3xl sm:text-[2.6rem]">{title}</h2>
+          <h2 id={id} className="display text-3xl sm:text-[2.6rem]">
+            {title}
+          </h2>
         </div>
         {description && (
           <p className="mt-2 max-w-xl text-xs leading-6 text-muted-foreground">{description}</p>

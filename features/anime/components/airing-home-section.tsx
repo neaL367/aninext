@@ -9,6 +9,7 @@ import { ViewAllLink } from "@/components/ui/view-all-link";
 import { formatCountdown, getAiringPhase, getTitle } from "@/features/anime/lib/media-helpers";
 import { cn } from "@/lib/utils";
 
+import { useNow } from "../hooks/use-now";
 import { SectionHeader } from "./section-header";
 
 import type { AiringScheduleNode } from "@/features/anime/types/anime";
@@ -16,7 +17,9 @@ import type { Route } from "next";
 
 export function AiringHomeSection({ schedules }: { schedules: AiringScheduleNode[] }) {
   "use memo";
-  const now = Date.now() / 1000;
+  // A single Date.now() at render froze every countdown on this strip until the
+  // section happened to re-render; the airing views already tick on useNow.
+  const now = useNow();
 
   const upcoming = useMemo(
     () =>
@@ -32,6 +35,7 @@ export function AiringHomeSection({ schedules }: { schedules: AiringScheduleNode
   return (
     <section aria-labelledby="tonight">
       <SectionHeader
+        id="tonight"
         index="03"
         title="Tonight"
         action={<ViewAllLink href="/airing">Full schedule</ViewAllLink>}

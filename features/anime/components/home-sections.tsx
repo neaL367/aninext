@@ -25,6 +25,7 @@ export function TrendingIndex({ items }: { items: Media[] }) {
   return (
     <section aria-labelledby="trending">
       <SectionHeader
+        id="trending"
         index="01"
         title="Trending"
         action={<ViewAllLink href="/anime/trending">All trending</ViewAllLink>}
@@ -139,6 +140,7 @@ export function SeasonMosaic({
   return (
     <section aria-labelledby="season">
       <SectionHeader
+        id="season"
         index="02"
         title={title}
         action={<ViewAllLink href={href}>Full season</ViewAllLink>}
@@ -194,6 +196,7 @@ export function RankingList({
   return (
     <section aria-labelledby="ranking">
       <SectionHeader
+        id="ranking"
         index="04"
         title={title}
         action={<ViewAllLink href={href}>Full ranking</ViewAllLink>}
@@ -248,6 +251,7 @@ export function UpcomingStrip({
   return (
     <section aria-labelledby="upcoming">
       <SectionHeader
+        id="upcoming"
         index="05"
         title={title}
         action={<ViewAllLink href={href}>Coming soon</ViewAllLink>}
@@ -296,7 +300,7 @@ export function GenreIndex({ genres }: { genres: string[] }) {
 
   return (
     <section aria-labelledby="genres">
-      <SectionHeader index="06" title="By mood" />
+      <SectionHeader id="genres" index="06" title="By mood" />
       <div className="flex flex-wrap gap-x-6 gap-y-3">
         {genres.map((genre) => (
           <Link
