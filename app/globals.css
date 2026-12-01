@@ -223,24 +223,8 @@
     @apply font-serif font-normal leading-[0.9] tracking-[-0.045em] text-balance;
   }
 
-  .meta {
-    @apply font-mono text-[0.8125rem] uppercase tracking-[0.12em] text-muted-foreground;
-  }
-
   .rule {
     @apply border-t border-border-soft;
-  }
-
-  .signal-rule {
-    background: var(--signal);
-  }
-
-  .surface-card {
-    @apply bg-surface-1/60 transition-colors duration-300 hover:bg-surface-1;
-  }
-
-  .focus-ring {
-    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal;
   }
 
   /* --- card chrome ---------------------------------------------------
@@ -365,11 +349,6 @@
     border-radius: 2px;
   }
 
-  .content-visibility-auto {
-    content-visibility: auto;
-    contain-intrinsic-size: 0 420px;
-  }
-
   /* Infinite-scroll browse cards. Off-screen cards skip style/layout/paint;
      `auto` reuses the measured size after first render so the scrollbar
      doesn't jump on revisit. */
@@ -381,10 +360,6 @@
   .mask-fade-b {
     mask-image: linear-gradient(to bottom, transparent 0%, black 52%, black 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 52%, black 100%);
-  }
-
-  .mask-fade-x {
-    mask-image: linear-gradient(to right, black 88%, transparent 100%);
   }
 
   @keyframes shimmer {

@@ -46,14 +46,14 @@ export function SearchDialog({
   function search() {
     const value = query.trim();
     if (!value) return;
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- typedRoutes narrowing for router.push
-    router.push(`/anime/trending?search=${encodeURIComponent(value)}` as Route<string>);
+    // typedRoutes accepts a static route plus a query string, so this needs no
+    // cast — the disable comment here was suppressing the assertion it sat on.
+    router.push(`/anime/trending?search=${encodeURIComponent(value)}`);
     close();
   }
 
-  function navigateTo(path: string) {
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- typedRoutes narrowing for router.push
-    router.push(path as Route<string>);
+  function navigateTo(path: Route) {
+    router.push(path);
     close();
   }
 

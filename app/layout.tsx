@@ -11,6 +11,7 @@ import { SiteHeader, SiteHeaderFallback } from "@/components/site-header";
 import { SiteMobileNav } from "@/components/site-mobile-nav";
 import { ScrollToTopButton } from "@/components/ui/scroll-to-top-button";
 import { SearchCommand } from "@/features/anime/components/search-command";
+import { SITE_URL } from "@/lib/site";
 
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
     template: "%s — AniNext",
   },
   description: "What to watch next. A quiet index of anime worth your evening.",
-  metadataBase: new URL("https://ani-next.vercel.app"),
+  metadataBase: new URL(SITE_URL),
 };
 
 // Server Action posts land on the collection route the action runs from.
@@ -47,11 +48,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <head>
-        {/* Every cover and banner comes straight from AniList's CDN (images are
-            unoptimized), so warm DNS+TLS before the first <img> is parsed.
-            React hoists this into the head; ReactDOM.preconnect() from a Server
-            Component emits nothing in Next 16. */}
+        {/* Every cover, banner and trailer poster comes straight from a remote
+            host (images are unoptimized), so warm DNS+TLS before the first <img>
+            is parsed. Verified against a live payload: artwork is s4.anilist.co,
+            trailer posters are i.ytimg.com, and streaming favicons are
+            www.google.com. React hoists these into the head;
+            ReactDOM.preconnect() from a Server Component emits nothing in Next 16. */}
         <link rel="preconnect" href="https://s4.anilist.co" crossOrigin="" />
+        <link rel="preconnect" href="https://i.ytimg.com" crossOrigin="" />
+        <link rel="preconnect" href="https://www.google.com" crossOrigin="" />
         {/* Turbopack ignores the instrumentation-client file convention, so the
             BotID challenge is mounted here instead. Only the infinite-scroll
             Server Action is protected; page views stay CDN-cached. */}

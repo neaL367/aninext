@@ -1,12 +1,13 @@
 import { getBrowseCollection } from "@/features/anime/anime-queries";
 import { COLLECTIONS } from "@/features/anime/lib/collection-config";
+import { SITE_URL } from "@/lib/site";
 
 import type { MetadataRoute } from "next";
 
 // No `new Date()` here: it turned the route dynamic, so every crawler hit
 // rendered it. Everything below comes from cached queries, so the sitemap is
 // still static output.
-const BASE = "https://ani-next.vercel.app";
+const BASE = SITE_URL;
 
 // One file holds 50k URLs, but crawling budget is the real limit: a few hundred
 // of the pages people actually land on beats thousands of unseen ones.

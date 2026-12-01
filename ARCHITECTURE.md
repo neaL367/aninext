@@ -61,6 +61,7 @@ features/
       anime.ts                      # Domain types (Media, PageResult, …)
     hooks/
       use-filter-state.ts           # searchParams → filter state
+      use-now.ts                    # 30s clock via useSyncExternalStore
       use-filter-actions.ts         # filter state → router.replace
       use-infinite-scroll.ts        # Page cursor, cooldown, retry
       use-now.ts                    # 30s clock via useSyncExternalStore
@@ -77,7 +78,7 @@ components/
   providers.tsx                     # Timezone cookie writer
   site-header.tsx  site-footer.tsx  site-mobile-nav.tsx
   scroll-to-top.tsx  offline-banner.tsx
-  ui/                               # 19 primitives still in use
+  ui/                               # primitives still in use, incl. source-error.tsx
 
 lib/
   anilist.ts                        # GraphQL client: limits, retries, circuit breaker
@@ -94,9 +95,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: true, // required for 'use cache' / cacheTag / cacheLife and for Instant Navigations
   partialPrefetching: true, // shared per-route shell prefetching
-  images: {
-    remotePatterns: [{ hostname: "s4.anilist.co", protocol: "https" }],
-  },
+  typedRoutes: true, // `Route` is generated from the route tree
+  reactCompiler: { compilationMode: "annotation" }, // opt in per component with 'use memo'
+  images: { unoptimized: true }, // artwork is served straight from AniList's CDN
 };
 
 export default nextConfig;
@@ -109,11 +110,16 @@ Both flags are **opt-in even in stable 16.4** — Next.js has said they'll becom
 ```ts
 // next.config.ts (cacheLife block)
 cacheLife: {
-  trending:  { stale: 60,   revalidate: 300,   expire: 3600 },   // minutes-fresh
-  home:      { stale: 300,  revalidate: 900,   expire: 86400 },  // ~5 min fresh
-  static:    { stale: 3600, revalidate: 21600, expire: 604800 }, // hours-to-days fresh
+  trending: { stale: 300,  revalidate: 3600,  expire: 7200 },     // minutes-fresh
+  home:     { stale: 300,  revalidate: 3600,  expire: 86400 },    // hours-fresh
+  airing:   { stale: 300,  revalidate: 3600,  expire: 7200 },     // same as trending
+  static:   { stale: 3600, revalidate: 43200, expire: 604800 },  // hours-to-days fresh
+  detail:   { stale: 1800, revalidate: 21600, expire: 604800 },  // long tail
+  max:      { stale: 86400, revalidate: 604800, expire: 1209600 },
 },
 ```
+
+The `stale` window is doubled relative to the original plan on purpose: the upstream is degraded to 30 req/min, so serving stale instantly while refreshing in the background keeps misses from blocking. The CDN `Vercel-CDN-Cache-Control` windows in the same file are pinned to these revalidate values, so a page cannot be fresher than its data.
 
 ### 1.3 Cross-Cutting Concerns
 
@@ -125,7 +131,9 @@ cacheLife: {
 
 **Partial Prefetching, precisely.** Next.js prefetches one reusable shell **per route template**, not per link. A grid of 40 `MediaCard`s linking to `/anime/[id]` triggers exactly one shell prefetch for that template, cached client-side and reused across every card — not 40 separate requests. This means the default (`prefetch="auto"`, i.e. no `prefetch` prop) is already cheap on `MediaCard`; see §3.10 for what `HoverPrefetchLink` actually buys on top of that baseline.
 
-**Error boundaries.** `components/error-boundary.tsx` is built on the stable `catchError` API, not a third-party error-boundary library, because it's the only mechanism that doesn't swallow `notFound()`/`redirect()` calls thrown from Server Components beneath it, and it exposes a retry function:
+**Error boundaries.** `components/error-boundary.tsx` is built on the stable `catchError` API, not a third-party error-boundary library, because it's the only mechanism that doesn't swallow `notFound()`/`redirect()` calls thrown from Server Components beneath it, and it exposes a retry function.
+
+A boundary alone **cannot** carry the AniList error type: Next forwards a Server Component error to the client as a generic message plus a `digest`, so `instanceof AniListError` is always false there and every failure would collapse into one fallback. Degraded reads are therefore converted into a value on the server by `features/anime/lib/safe-read.ts` and rendered as `components/ui/source-error.tsx`, which is what keeps rate-limited / outage / network states distinct in production. Detection is structural (`name` + `kind`) rather than `instanceof`, because the server bundle can carry more than one copy of `lib/anilist-errors`.
 
 ```tsx
 "use client";
@@ -808,7 +816,7 @@ The hero and core metadata (title, cover, score, synopsis) must be visible immed
 │   ├── <AnimeAiringSchedule /> — Suspense #4 (only if status is RELEASING/NOT_YET_RELEASED)
 │   ├── <AnimeRelations />      — Suspense #5
 │   ├── <AnimeRecommendations />— Suspense #6 (AniList's aggregate recs, not personalized)
-│   └── <AnimeReviews />        — Suspense #7
+│   └── (no reviews section — see §4.5)
 [Site Footer]
 ```
 
@@ -1015,7 +1023,6 @@ Every section below the hero is its **own** query hitting `Media(id: $id) { <one
 | Staff           | `anime:staff:{id}`         | `static`   |
 | Relations       | `anime:sub:{id}:relations` | `static`   |
 | Recommendations | `anime:sub:{id}:recs`      | `home`     |
-| Reviews         | `anime:sub:{id}:reviews`   | `home`     |
 | Airing schedule | `anime:sub:{id}:airing`    | `trending` |
 
 Per-ID tagging means a future need to force-refresh one title's data (e.g., after a correction) never has to touch any other title's cache.
@@ -1035,8 +1042,8 @@ None — no tabs-as-client-state; if sections are visually tabbed, the tabs are 
 ### 4.12–4.14 Loading, Error, Empty
 
 - Loading: per-section skeletons as above.
-- Error: `ErrorBoundary` per section — a broken `reviews` fetch doesn't take down the hero.
-- Empty: sections with zero results (e.g., no reviews yet) render a quiet "No reviews yet" rather than disappearing, so the layout doesn't visibly shift once data resolves.
+- Error: a degraded read is rendered as `SourceErrorPanel` (§1.3) — a failed characters fetch doesn't take down the hero, and the copy names the actual failure kind.
+- Empty: sections with zero results render a quiet empty state rather than disappearing, so the layout doesn't visibly shift once data resolves.
 - `app/(browse)/anime/[id]/not-found.tsx`: AniList returning no `Media` for the given `id` calls `notFound()` from the hero query — this is exactly the case `catchError`-based boundaries (§1.3) are chosen to not interfere with.
 
 ### 4.15 Responsive Behavior
@@ -1236,20 +1243,19 @@ A shared `MediaCardFields` fragment (id, title, coverImage, bannerImage, average
 
 ```ts
 export const ANIME_CACHE = {
-  genres: "anime:genres" as const,
   browseCollection: (collection: string, hash: string) =>
     `anime:browse:${collection}:${hash}` as const,
   detail: (id: number) => `anime:detail:${id}` as const,
   characters: (id: number) => `anime:characters:${id}` as const,
   staff: (id: number) => `anime:staff:${id}` as const,
-  subSection: (id: number, section: "relations" | "recs" | "reviews" | "airing") =>
+  subSection: (id: number, section: "relations" | "recs" | "airing") =>
     `anime:sub:${id}:${section}` as const,
-  airingDay: (date: string) => `anime:airing:day:${date}` as const,
-  airingWeek: (monday: string) => `anime:airing:week:${monday}` as const,
+  airingDay: (date: string, windowStart: number) =>
+    `anime:airing:day:${date}:${windowStart}` as const,
 } as const;
 ```
 
-No `favorites` / `watchlist` / `user-*` entries — there is nothing in this codebase that would ever call `updateTag()` on them, since there are no user mutations in scope at all.
+No `favorites` / `watchlist` / `user-*` entries — there is nothing in this codebase that would ever call `updateTag()` on them, since there are no user mutations in scope at all. There is also no `genres` entry: AniList's genre list is a closed set of nineteen values served from `STATIC_GENRES`, so it never costs an origin call and never needs expiring.
 
 ### 6.4 Type Definitions (`features/anime/types/anime.ts`)
 
@@ -1321,8 +1327,8 @@ export interface AnimeFilters {
 - [ ] `top100`'s sentinel disables itself at 100 loaded items
 - [ ] `renderBrowsePage` / `BrowsePaginator` return and accumulate rendered RSC nodes, not raw JSON re-rendered client-side
 - [ ] `cacheComponents: true` and `partialPrefetching: true` are both set in `next.config.ts`
-- [ ] No route sets `export const instant = false` unless a genuine case for Blocking is found — everything here should Stream or Cache
-- [ ] Rate-limit/outage errors from AniList surface a distinct message from "no results"
+- [ ] Exactly one route sets `export const instant = false`: `/airing`, which renders nothing and always redirects. Everything else Streams or Caches.
+- [ ] Rate-limit/outage errors from AniList surface a distinct message from "no results" — this needs `safeRead` + `SourceErrorPanel`, **not** a `catchError` boundary alone (see §1.3)
 
 ---
 

@@ -9,6 +9,8 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // Reported once per mounted boundary. Our own boundaries already surface the
+  // message they classify, so this is the last-resort record, not a per-render one.
   useEffect(() => {
     console.error(error);
   }, [error]);

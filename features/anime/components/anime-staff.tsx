@@ -8,7 +8,6 @@ import { EmptyState } from "./empty-state";
 import type { StaffEdge } from "@/features/anime/types/anime";
 
 export function AnimeStaff({ edges }: { edges: StaffEdge[] }) {
-  "use memo";
   if (edges.length === 0) return <EmptyState icon={UserIcon} title="No staff" />;
 
   return (

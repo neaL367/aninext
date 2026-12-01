@@ -1,3 +1,5 @@
+import { SITE_URL } from "@/lib/site";
+
 import type { MetadataRoute } from "next";
 
 // robots.txt is advisory: it stops the crawlers that respect it, which covers
@@ -42,6 +44,6 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: AI_TRAINING_CRAWLERS, disallow: "/" },
       { userAgent: "*", allow: "/" },
     ],
-    sitemap: "https://ani-next.vercel.app/sitemap.xml",
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }

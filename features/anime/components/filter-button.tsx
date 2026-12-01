@@ -46,6 +46,13 @@ export function FilterOptionGrid({
   onToggle: (value: string) => void;
   scroll?: boolean;
 }) {
+  // A single-select grid carries its "Any" placeholder as an empty value, so
+  // `selected.includes("")` was true on a pristine page and the clear option
+  // rendered pressed. "Nothing picked" is only "Any" when a selection exists.
+  const hasSelection = options.some(
+    (option) => option.value !== "" && selected.includes(option.value),
+  );
+
   return (
     <div
       className={cn(
@@ -56,7 +63,7 @@ export function FilterOptionGrid({
       {options.map((option) => (
         <FilterButton
           key={option.value}
-          active={selected.includes(option.value)}
+          active={option.value === "" ? !hasSelection : selected.includes(option.value)}
           onClick={() => onToggle(option.value)}
           className="w-full"
         >

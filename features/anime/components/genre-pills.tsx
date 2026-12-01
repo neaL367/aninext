@@ -3,7 +3,6 @@ import Link from "next/link";
 import { FILTER_ADULT_GENRES } from "@/features/anime/lib/filter-constants";
 
 export function GenreList({ genres }: { genres: string[] }) {
-  "use memo";
   const visible = genres.filter(
     (genre) => !FILTER_ADULT_GENRES.some((adultGenre) => adultGenre === genre),
   );

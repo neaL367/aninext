@@ -11,7 +11,6 @@ import type { RelationEdge } from "@/features/anime/types/anime";
 import type { Route } from "next";
 
 export function AnimeRelations({ edges }: { edges: RelationEdge[] }) {
-  "use memo";
   if (edges.length === 0) {
     return <EmptyState icon={LinkIcon} title="No related titles" />;
   }
