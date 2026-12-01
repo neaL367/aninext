@@ -65,10 +65,14 @@ function BrowsePaginatorContent({
   "use memo";
   const initialResult = use(initialPage);
   const [pages, setPages] = useState<Promise<BrowsePage>[]>(() => [initialPage]);
-  const [hasItems] = useState(initialResult.hasItems);
+  // Grows monotonically instead of freezing the first page's verdict: a later
+  // page that *does* arrive with items has to keep the sentinel mounted, and a
+  // filtered-empty first page must not wedge infinite scroll for the rest of
+  // the session.
+  const [hasItems, setHasItems] = useState(initialResult.hasItems);
   const loadedPagesRef = useRef(new Set([1]));
   const gridRef = useRef<HTMLDivElement>(null);
-  const storageKey = `aninext:browse:${collection}:${buildFilterHash(filters)}`;
+  const storageKey = `${BROWSE_STATE_PREFIX}${collection}:${buildFilterHash(filters)}`;
 
   // Restore target reads straight from storage on first render — no mount
   // effect (SSR/prerender has no sessionStorage, so it resolves to null).
@@ -87,6 +91,13 @@ function BrowsePaginatorContent({
   const restoreDone = useRef(false);
   const restoreAttempts = useRef(0);
 
+  // Bound the persisted map once this component's key exists (nothing is
+  // persisted during SSR/prerender, so there is nothing to prune there).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    pruneBrowseState(storageKey);
+  }, [storageKey]);
+
   const loadPage = useCallback(
     async (page: number) => {
       const result = await renderBrowsePage(collection, filters, page, pageSize);
@@ -95,6 +106,7 @@ function BrowsePaginatorContent({
         // setState after unmount is a silent no-op (React 18+); the dup guard
         // above is all the protection this needs.
         setPages((prev) => [...prev, Promise.resolve(result)]);
+        if (result.hasItems) setHasItems(true);
         // Persist depth at the moment it grows — an async event context, so no
         // effect needed. Pages load sequentially, so page number == count.
         writeBrowseState(storageKey, { n: page });
@@ -104,10 +116,13 @@ function BrowsePaginatorContent({
     [collection, filters, pageSize, storageKey],
   );
 
-  const { isPending, hasMore, error, loadMore, retry, syncPage } = useInfiniteScroll(loadPage, {
-    initialHasMore: initialResult.hasMore,
-    ...(collection === "top100" ? { maxItems: 100, itemsPerPage: pageSize } : {}),
-  });
+  const { isPending, hasMore, error, loadMore, retry, syncPage, setHasMore } = useInfiniteScroll(
+    loadPage,
+    {
+      initialHasMore: initialResult.hasMore,
+      ...(collection === "top100" ? { maxItems: 100, itemsPerPage: pageSize } : {}),
+    },
+  );
 
   // Chain direct loads until the restored depth is reached (or the list ends),
   // then jump to the saved position. Direct loadPage calls skip the scroll
@@ -153,7 +168,10 @@ function BrowsePaginatorContent({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     loadPage(pages.length + 1).then(
-      () => {
+      (result) => {
+        // The restore path bypasses loadMore (and its hasMore bookkeeping), so
+        // the flag has to be applied here or the sentinel outlives the list.
+        setHasMore(result.hasMore);
         // Append changed pages.length, which retriggers this effect.
         if (!cancelled) restoreBusy.current = false;
       },
@@ -177,7 +195,7 @@ function BrowsePaginatorContent({
       if (timer) clearTimeout(timer);
       setAuto();
     };
-  }, [restoreState, pages.length, hasMore, loadPage, restoreTick, syncPage]);
+  }, [restoreState, pages.length, hasMore, loadPage, restoreTick, syncPage, setHasMore]);
 
   const pageSkeleton = <MediaGridSkeletonItems count={pageSize} />;
 
@@ -220,21 +238,27 @@ function ResultsGrid({
 }) {
   // Scroll position saver rides on this permanently-mounted node via a ref
   // callback (React 19 cleanup) — a window subscription with no effect.
+  // Throttled rather than per-frame: sessionStorage is a synchronous,
+  // disk-backed write and this used to run ~60×/s for the whole scroll.
   const trackScrollRef = useCallback(
     (_node: HTMLDivElement | null) => {
       if (!_node) return;
-      let raf = 0;
+      let timer: ReturnType<typeof setTimeout> | null = null;
       const save = () => {
-        raf = 0;
+        timer = null;
         writeBrowseState(storageKey, { y: window.scrollY });
       };
       const onScroll = () => {
-        if (!raf) raf = requestAnimationFrame(save);
+        if (timer) return;
+        timer = setTimeout(save, SCROLL_SAVE_INTERVAL_MS);
       };
       window.addEventListener("scroll", onScroll, { passive: true });
       return () => {
         window.removeEventListener("scroll", onScroll);
-        if (raf) cancelAnimationFrame(raf);
+        if (timer) {
+          clearTimeout(timer);
+          save();
+        }
       };
     },
     [storageKey],
@@ -267,11 +291,15 @@ function PageContent({ page }: { page: Promise<BrowsePage> }) {
 }
 
 const PAGINATION_HEADER_OFFSET = 80;
+const SCROLL_SAVE_INTERVAL_MS = 250;
+const BROWSE_STATE_PREFIX = "aninext:browse:";
+// Most collections a visitor touches in one session, kept newest-first.
+const MAX_BROWSE_ENTRIES = 12;
 const MAX_RESTORE_PAGES = 25;
 const MAX_RESTORE_RETRIES = 5;
 const RESTORE_RETRY_DELAY_MS = 2500;
 
-function readBrowseState(key: string): { n?: unknown; y?: unknown } {
+function readBrowseState(key: string): { n?: unknown; y?: unknown; t?: unknown } {
   try {
     const raw = sessionStorage.getItem(key);
     if (!raw) return {};
@@ -285,9 +313,38 @@ function readBrowseState(key: string): { n?: unknown; y?: unknown } {
 
 function writeBrowseState(key: string, patch: { n?: number; y?: number }) {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ ...readBrowseState(key), ...patch }));
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ ...readBrowseState(key), ...patch, t: Date.now() }),
+    );
   } catch {
     // storage unavailable — restore just stays off
+  }
+}
+
+/**
+ * Keeps the persisted map bounded. One entry is written per collection+filters
+ * combination, so a long session used to accumulate them forever — but they
+ * cannot simply be dropped on unmount either: restoring depth and scroll after
+ * opening a card and coming back is the whole point. Trim the least recently
+ * touched keys instead.
+ */
+function pruneBrowseState(keepKey: string) {
+  try {
+    const entries: Array<{ key: string; touched: number }> = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i);
+      if (!key?.startsWith(BROWSE_STATE_PREFIX) || key === keepKey) continue;
+      const touched = readBrowseState(key).t;
+      entries.push({ key, touched: typeof touched === "number" ? touched : 0 });
+    }
+    if (entries.length < MAX_BROWSE_ENTRIES) return;
+    entries.sort((left, right) => left.touched - right.touched);
+    for (const entry of entries.slice(0, entries.length - MAX_BROWSE_ENTRIES + 1)) {
+      sessionStorage.removeItem(entry.key);
+    }
+  } catch {
+    // storage unavailable — nothing was persisted
   }
 }
 
