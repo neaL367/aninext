@@ -5,9 +5,10 @@ import { anilistFetch } from "@/lib/anilist";
 import { AniListError } from "@/lib/anilist-errors";
 
 import { ANIME_CACHE } from "./anime-cache";
-import { addDays, createAiringContext, dateStrFromEpoch, getAiringDayBounds } from "./lib/airing";
+import { addDays, dateStrFromEpoch, getAiringDayBounds, isValidAiringOffset } from "./lib/airing";
 import { compact, compactEdges, compactRecommendations } from "./lib/anime-nodes";
 import { getCollectionConfig } from "./lib/collection-config";
+import { localDateStr } from "./lib/media-helpers";
 import { buildFilterHash } from "./lib/parse-filters";
 import { getCurrentSeason } from "./lib/season";
 
@@ -228,8 +229,8 @@ export interface HomeFeed {
 }
 
 /**
- * 5-minute window shared by every homepage section so they land on one cache
- * entry: the whole feed is a single upstream request instead of four.
+ * Hourly bucket shared by every homepage section so they land on one cache
+ * entry: the whole feed is a single upstream request instead of six.
  */
 export function getHomeBucket(now = Date.now()): number {
   // "use cache" keys on arguments, so the bucket *is* part of the cache key. A
@@ -548,22 +549,33 @@ export async function getAiringWeekItems(
 export async function getAiringWeek(
   day: string,
   offsetMinutes?: number,
+  // The visitor's "today", resolved by the caller. It cannot be derived in here:
+  // a `'use cache'` body may not read the clock, and it was silently reaching
+  // for a value captured into the cache entry — so a cached week would keep
+  // anchoring on the day it was first computed.
+  today: string = localDateStr(),
 ): Promise<{
   days: { day: string; count: number }[];
-  today: string;
   schedules: Record<string, AiringScheduleNode[]>;
-  context: ReturnType<typeof createAiringContext>;
 }> {
-  const context = createAiringContext(day, offsetMinutes);
-  const { today } = context;
-  const safeOffset = context.offsetMinutes;
+  "use cache: remote";
+  // The *derived* slice is cached, not just the raw week it is built from: the
+  // day bucketing and the per-day counts depend on the visitor offset, so
+  // recomputing them per request was this file's one read outside the contract.
+  cacheTag("anime", ANIME_CACHE.airingDay(`week:${day}`, offsetMinutes ?? -1));
+  cacheLife("airing");
+
+  const safeOffset =
+    typeof offsetMinutes === "number" && isValidAiringOffset(offsetMinutes)
+      ? offsetMinutes
+      : undefined;
   // ISO dates compare lexicographically = chronologically.
   const anchor = day >= today && day <= addDays(today, 6) ? today : day;
   const days = Array.from({ length: 7 }, (_, i) => addDays(anchor, i));
 
   const bounds = getAiringDayBounds(anchor, safeOffset);
   if (!bounds) {
-    return { days: days.map((d) => ({ day: d, count: 0 })), today, schedules: {}, context };
+    return { days: days.map((d) => ({ day: d, count: 0 })), schedules: {} };
   }
 
   const offset = safeOffset ?? 0;
@@ -581,8 +593,6 @@ export async function getAiringWeek(
 
   return {
     days: days.map((d, i) => ({ day: d, count: counts[i] })),
-    today,
     schedules,
-    context,
   };
 }
