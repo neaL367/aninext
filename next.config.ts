@@ -4,7 +4,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   typedRoutes: true,
-  reactStrictMode: true,
+  // reactStrictMode is the App Router default since 13.5.1, opt-in only for
+  // `pages`; keeping the key here implied a knob that does nothing.
   reactCompiler: {
     compilationMode: "annotation",
   },
@@ -85,6 +86,37 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          // Deliberately not the nonce-based strict policy from the Next docs:
+          // a per-request nonce forces dynamic rendering, which would undo every
+          // 'use cache' decision in this app. This is the static equivalent, with
+          // the allow-list read off the served HTML rather than guessed:
+          //   scripts  — same-origin chunks, plus the flight payload (inline).
+          //   styles   — same-origin CSS file, plus React's inline style attrs.
+          //   images   — AniList covers/banners, YouTube poster frames, and the
+          //              favicon service used for streaming links.
+          //   frames   — the trailer embed; it plays through youtube-nocookie.
+          {
+            key: "Content-Security-Policy",
+            value: [
+              "default-src 'self'",
+              // The RSC flight payload is inline, so 'unsafe-inline' is required
+              // for scripts until a nonce is affordable.
+              "script-src 'self' 'unsafe-inline'",
+              "style-src 'self' 'unsafe-inline'",
+              // The favicon service redirects to t1/t2/t3.gstatic.com, which
+              // never appears in the server-rendered markup — only a real
+              // browser shows it.
+              "img-src 'self' data: https://s4.anilist.co https://i.ytimg.com https://img.youtube.com https://www.google.com https://*.gstatic.com",
+              "font-src 'self' data:",
+              "frame-src https://www.youtube-nocookie.com",
+              "connect-src 'self' https://graphql.anilist.co https://vitals.vercel-insights.com",
+              "object-src 'none'",
+              "base-uri 'self'",
+              "form-action 'self'",
+              "frame-ancestors 'none'",
+              "upgrade-insecure-requests",
+            ].join("; "),
+          },
         ],
       },
     ];
