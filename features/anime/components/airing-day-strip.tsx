@@ -5,6 +5,7 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { isValidAiringOffset, type AiringContext } from "@/features/anime/lib/airing";
 import {
+  calendarDayToUtc,
   getLocalOffsetMinutes,
   getOffsetHour,
   getOffsetTodayStr,
@@ -66,7 +67,7 @@ export function AiringDayStrip({
           aria-label="Airing days"
         >
           {week.map(({ day, count }) => {
-            const date = new Date(day + "T00:00:00");
+            const date = calendarDayToUtc(day) ?? new Date(day);
             const isToday = day === today;
             const isSelected = day === currentDay;
             return (
@@ -88,7 +89,7 @@ export function AiringDayStrip({
                     isToday ? "text-signal" : "opacity-60 group-hover:opacity-100",
                   )}
                 >
-                  {date.toLocaleDateString("en-US", { weekday: "short" })}
+                  {date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}
                 </span>
                 <span
                   className={cn(
@@ -96,7 +97,7 @@ export function AiringDayStrip({
                     isSelected ? "text-signal" : "text-foreground",
                   )}
                 >
-                  {date.getDate()}
+                  {date.getUTCDate()}
                 </span>
                 <span
                   className={cn(
@@ -158,14 +159,16 @@ export function AiringDayStripSkeleton() {
     <div className="sticky top-14 z-40 -mx-4 border-b border-border-soft bg-background/85 backdrop-blur-2xl sm:-mx-7 lg:-mx-10">
       <div className="mx-auto w-full max-w-[1760px] px-4 sm:px-7 lg:px-10">
         <div className="flex items-end gap-1">
+          {/* Same cell metrics as the real strip (min-w, flex-1, padding) so the
+              swap does not shift the timeline underneath the sticky rail. */}
           {Array.from({ length: 7 }).map((_, index) => (
             <div
               key={index}
-              className="flex min-w-[4rem] flex-1 flex-col items-center gap-1.5 px-2 pb-2.5 pt-3"
+              className="flex min-w-[4rem] flex-1 flex-col items-center gap-0.5 px-2 pb-2.5 pt-3 sm:min-w-0"
             >
-              <div className="shimmer h-2.5 w-8 rounded-[2px]" />
-              <div className="shimmer h-6 w-7 rounded-[2px]" />
-              <div className="shimmer h-2 w-6 rounded-[2px]" />
+              <div className="shimmer h-3 w-8 rounded-[2px]" />
+              <div className="shimmer h-6 w-8 rounded-[2px] sm:h-7" />
+              <div className="shimmer h-2.5 w-7 rounded-[2px]" />
             </div>
           ))}
         </div>

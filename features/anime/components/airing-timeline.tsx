@@ -10,6 +10,7 @@ import { MediaImage } from "@/components/ui/media-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isValidAiringOffset, type AiringContext } from "@/features/anime/lib/airing";
 import {
+  calendarDayToUtc,
   formatCountdown,
   formatFormat,
   getFaviconUrl,
@@ -55,12 +56,15 @@ function formatAgo(airingAt: number, now: number): string {
 }
 
 function formatDayLabel(day: string): string {
-  const date = new Date(day + "T00:00:00");
-  if (!Number.isFinite(date.getTime())) return day;
+  // Parsed and formatted in UTC: staging this in the runtime's zone shifted the
+  // weekday for anyone whose offset crosses the parse boundary.
+  const date = calendarDayToUtc(day);
+  if (!date) return day;
   return date.toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
+    timeZone: "UTC",
   });
 }
 
@@ -419,6 +423,9 @@ function ScheduleRow({
   );
 }
 
+/** Representative hour-band count for the pre-data shell (see the note inside). */
+const DEFAULT_BANDS = 3;
+
 export function AiringTimelineSkeleton() {
   return (
     <section className="space-y-6" aria-label="Day lineup">
@@ -426,12 +433,16 @@ export function AiringTimelineSkeleton() {
         <Skeleton className="h-9 w-40 rounded-[2px]" />
         <Skeleton className="mt-2 h-3 w-56 rounded-[2px]" />
       </div>
-      <div className="flex items-center gap-4">
-        {Array.from({ length: 5 }).map((_, index) => (
+      <div className="flex flex-wrap items-center gap-4">
+        {Array.from({ length: FORMAT_FILTERS.length }).map((_, index) => (
           <Skeleton key={index} className="h-4 w-10 rounded-[2px]" />
         ))}
       </div>
-      {Array.from({ length: 3 }).map((_, band) => (
+      {/* The band count is unknowable before the day resolves (a quiet day has
+          one, a premiere night eight), so this reserves a representative day
+          rather than the literal count — matching the rows per band is what
+          keeps the swap from jumping. */}
+      {Array.from({ length: DEFAULT_BANDS }).map((_, band) => (
         <div key={band} className="space-y-2">
           <div className="flex items-center gap-3">
             <Skeleton className="h-4 w-10 rounded-[2px]" />

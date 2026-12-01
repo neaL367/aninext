@@ -1,7 +1,9 @@
+import { cookies } from "next/headers";
 import { Suspense } from "react";
 
 import { MediaGridSkeleton } from "@/features/anime/components/media-grid";
 import { SeasonalResults } from "@/features/anime/components/seasonal-results";
+import { parseAiringOffset } from "@/features/anime/lib/airing";
 import { getCollectionMetadata } from "@/features/anime/lib/collection-config";
 import { parseFilters } from "@/features/anime/lib/parse-filters";
 
@@ -14,13 +16,20 @@ export function generateMetadata(): Metadata {
 export default function SeasonalPage({ searchParams }: PageProps<"/anime/seasonal">) {
   return (
     <Suspense fallback={<MediaGridSkeleton count={20} />}>
-      {searchParams.then((sp) => (
-        <SeasonalResults
-          season={typeof sp.season === "string" ? sp.season : undefined}
-          year={typeof sp.year === "string" ? sp.year : undefined}
-          filters={parseFilters(sp)}
-        />
-      ))}
+      {Promise.all([searchParams, cookies()]).then(([sp, cookieStore]) => {
+        // The visitor's timezone decides which quarter they are *in*; resolving
+        // it from the server's UTC clock sent them to the wrong season for a
+        // day either side of every quarter boundary.
+        const cookieOffset = cookieStore.get("tz_offset")?.value;
+        return (
+          <SeasonalResults
+            season={typeof sp.season === "string" ? sp.season : undefined}
+            year={typeof sp.year === "string" ? sp.year : undefined}
+            filters={parseFilters(sp)}
+            offsetMinutes={cookieOffset ? parseAiringOffset(cookieOffset) : undefined}
+          />
+        );
+      })}
     </Suspense>
   );
 }

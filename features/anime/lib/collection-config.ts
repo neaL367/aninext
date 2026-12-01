@@ -97,7 +97,7 @@ export const COLLECTION_NAV_ITEMS = COLLECTION_ORDER.map((id) => ({
 
 export function getCollectionConfig(
   collection: AnimeCollection,
-  currentSeason = getCurrentSeason(),
+  currentSeason: { season: string; seasonYear: number } = getCurrentSeason(),
 ): CollectionConfig {
   const config = COLLECTIONS[collection];
   return collection === "popular" ? { ...config, ...currentSeason } : config;

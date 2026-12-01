@@ -1,14 +1,29 @@
 export const SEASONS = ["WINTER", "SPRING", "SUMMER", "FALL"] as const;
 
-function getSeasonInfo() {
-  const now = new Date();
-  const month = now.getMonth();
-  const year = now.getFullYear();
-  const seasonIndex = Math.floor(month / 3);
-  return { seasonIndex, year };
+/**
+ * Month/year of an instant in a timezone the caller controls.
+ *
+ * `new Date().getMonth()` reads the *runtime's* zone: UTC in a server process,
+ * the visitor's own in the browser. That is why the seasonal page sent the
+ * server's season but then overwrote it from the client a day either side of a
+ * quarter boundary. Passing the visitor offset (the `tz_offset` cookie) makes
+ * both sides agree.
+ */
+function getSeasonInfo(now: Date, offsetMinutes?: number) {
+  if (typeof offsetMinutes !== "number" || !Number.isFinite(offsetMinutes)) {
+    return { month: now.getMonth(), year: now.getFullYear() };
+  }
+  const shifted = new Date(now.getTime() + offsetMinutes * 60_000);
+  return { month: shifted.getUTCMonth(), year: shifted.getUTCFullYear() };
 }
 
-export function getCurrentSeason(): { season: string; seasonYear: number } {
-  const { seasonIndex, year } = getSeasonInfo();
+export type Season = (typeof SEASONS)[number];
+
+export function getCurrentSeason(
+  offsetMinutes?: number,
+  now: Date = new Date(),
+): { season: Season; seasonYear: number } {
+  const { month, year } = getSeasonInfo(now, offsetMinutes);
+  const seasonIndex = Math.floor(month / 3);
   return { season: SEASONS[seasonIndex], seasonYear: year };
 }

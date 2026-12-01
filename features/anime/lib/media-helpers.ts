@@ -79,6 +79,18 @@ export function formatCountdown(airingAt: number, now = Date.now() / 1000): stri
   return `${minutes}m`;
 }
 
+/**
+ * A `YYYY-MM-DD` calendar day as a Date pinned to UTC midnight.
+ *
+ * `new Date(day + "T00:00:00")` parses in the *runtime's* zone (UTC on the
+ * server, the visitor's in the browser), so the weekday label could land on a
+ * different day than the one the URL names. Parse and format both in UTC.
+ */
+export function calendarDayToUtc(day: string): Date | null {
+  const date = new Date(day + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
 export function localDateStr(date: Date = new Date()): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
