@@ -63,9 +63,11 @@ function noteOriginEvent(event: "request" | "retry429" | "dedupHit" | "circuitOp
   else if (event === "retry429") originStats.retries429 += 1;
   else if (event === "dedupHit") originStats.dedupHits += 1;
   else originStats.circuitOpens += 1;
+  // Logged every 20th request and on every circuit open, so the totals are the
+  // true running counts but the line itself is a sample, not every event.
   if (originStats.requests % 20 === 0 || event === "circuitOpen") {
     console.debug(
-      `[AniList] origin pressure: ${originStats.requests} req, ` +
+      `[AniList] origin pressure (sampled): ${originStats.requests} req, ` +
         `${originStats.retries429} 429-retries, ${originStats.dedupHits} dedup hits, ` +
         `${originStats.circuitOpens} circuit opens (limit ${effectiveLimit}/min)`,
     );
@@ -229,14 +231,20 @@ export async function anilistFetch<T>(
   variables: Record<string, unknown>,
   retries = 2,
 ): Promise<T> {
-  checkCircuitBreaker();
-
   const key = `${query}:${JSON.stringify(variables)}`;
+
+  // Dedup first, gate second. The circuit breaker is about spending budget on
+  // *new* origin work: a request that already left the wire may still succeed
+  // while the breaker is open, and joining its promise costs nothing. Checking
+  // the breaker first meant a joiner was turned away with `circuit_open` while
+  // the identical call was in flight and about to return data.
   const existing = inFlightMap.get(key);
   if (existing) {
     noteOriginEvent("dedupHit");
     return existing as Promise<T>;
   }
+
+  checkCircuitBreaker();
 
   const promise = (async (): Promise<T> => {
     // Only the network attempts and their backoffs count against the budget —
