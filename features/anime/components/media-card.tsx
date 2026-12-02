@@ -3,17 +3,17 @@ import { ViewTransition } from "react";
 
 import { MediaImage } from "@/components/ui/media-image";
 import {
-  formatFormat,
   getMediaCover,
+  getMediaMetaLine,
   getMediaTitle,
   stripHtml,
 } from "@/features/anime/lib/media-helpers";
+import { animeHref } from "@/lib/routes";
 
 import { MediaScore } from "./media-score";
 
 import type { CoverTier } from "@/features/anime/lib/media-helpers";
 import type { Media } from "@/features/anime/types/anime";
-import type { Route } from "next";
 
 export function MediaCard({
   media,
@@ -50,9 +50,9 @@ export function MediaCard({
 
   return (
     <Link
-      href={`/anime/${media.id}` as Route<string>}
+      href={animeHref(media.id)}
       aria-label={`Open ${title}`}
-      className="group block min-w-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+      className="group block min-w-0 focus-ring-wide"
     >
       <div className="card-frame" style={!cover && color ? { backgroundColor: color } : undefined}>
         {coverImage ? (
@@ -109,11 +109,7 @@ export function MediaCard({
 
       <div className="pt-2.5">
         <p className="card-title">{title}</p>
-        <p className="card-meta">
-          {[media.format ? formatFormat(media.format) : null, media.seasonYear]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
+        <p className="card-meta">{getMediaMetaLine(media)}</p>
       </div>
     </Link>
   );

@@ -2,11 +2,11 @@ import { ArrowRightIcon, PlayIcon } from "lucide-react";
 import Link from "next/link";
 
 import { formatFormat, getMediaTitle, stripHtml } from "@/features/anime/lib/media-helpers";
+import { animeHref } from "@/lib/routes";
 
 import { MediaScore } from "./media-score";
 
 import type { Media } from "@/features/anime/types/anime";
-import type { Route } from "next";
 
 export function HeroInfo({ media }: { media: Media }) {
   "use memo";
@@ -63,8 +63,8 @@ export function HeroInfo({ media }: { media: Media }) {
         style={{ animationDelay: "320ms" }}
       >
         <Link
-          href={`/anime/${media.id}` as Route<string>}
-          className="group inline-flex min-h-10 items-center gap-2 font-mono text-[0.875rem] uppercase tracking-[0.16em] text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+          href={animeHref(media.id)}
+          className="group inline-flex min-h-10 items-center gap-2 font-mono text-[0.875rem] uppercase tracking-[0.16em] text-foreground focus-ring-wide"
         >
           Open title
           <ArrowRightIcon className="size-3.5 transition-transform duration-300 group-hover:translate-x-1" />
@@ -74,7 +74,7 @@ export function HeroInfo({ media }: { media: Media }) {
             href={`https://www.youtube.com/watch?v=${media.trailer.id}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-10 items-center gap-2 font-mono text-[0.875rem] uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+            className="inline-flex min-h-10 items-center gap-2 font-mono text-[0.875rem] uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground focus-ring-wide"
           >
             <PlayIcon className="size-3 fill-current" />
             Trailer

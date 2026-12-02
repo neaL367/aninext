@@ -105,7 +105,7 @@ export function AnimeTrailer({ trailer, title }: { trailer: Trailer; title: stri
         <button
           type="button"
           onClick={() => setIsPlaying(true)}
-          className="relative size-full cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+          className="relative size-full cursor-pointer text-left focus-ring-wide"
           aria-label="Watch trailer"
         >
           <MediaImage

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 
 import { PageTransition } from "@/components/ui/crossfade";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
-import { getGenres } from "@/features/anime/anime-queries";
+import { GENRES } from "@/features/anime/anime-queries";
 import { ActiveFilters, ActiveFiltersSkeleton } from "@/features/anime/components/active-filters";
 import { AnimeResults } from "@/features/anime/components/anime-results";
 import { CollectionNav } from "@/features/anime/components/collection-nav";
@@ -15,7 +15,7 @@ import {
 import { SearchBar, SearchBarFallback } from "@/features/anime/components/search-bar";
 import { COLLECTIONS } from "@/features/anime/lib/collection-config";
 
-import type { AnimeCollection } from "@/features/anime/types/anime";
+import type { AnimeCollection, AnimeFilters } from "@/features/anime/types/anime";
 
 export function BrowsePageShell({
   collection,
@@ -25,7 +25,6 @@ export function BrowsePageShell({
   children: React.ReactNode;
 }) {
   const config = COLLECTIONS[collection];
-  const genresPromise = getGenres();
 
   return (
     <div className="mx-auto w-full max-w-[1760px] px-4 pb-16 pt-10 sm:px-7 sm:pt-14 lg:px-10">
@@ -45,9 +44,7 @@ export function BrowsePageShell({
           </Suspense>
         </div>
         <Suspense fallback={<MobileFilterDrawerFallback />}>
-          <ErrorBoundary title="Filters failed to load">
-            <MobileFilterDrawerBoundary collection={collection} genresPromise={genresPromise} />
-          </ErrorBoundary>
+          <MobileFilterDrawer collection={collection} genres={GENRES} />
         </Suspense>
       </div>
 
@@ -58,9 +55,7 @@ export function BrowsePageShell({
               <SearchBar />
             </Suspense>
             <Suspense fallback={<FilterSidebarSkeleton />}>
-              <ErrorBoundary title="Filters failed to load">
-                <FilterSidebarBoundary collection={collection} genresPromise={genresPromise} />
-              </ErrorBoundary>
+              <FilterSidebar collection={collection} genres={GENRES} />
             </Suspense>
           </div>
         </aside>
@@ -73,32 +68,12 @@ export function BrowsePageShell({
   );
 }
 
-async function FilterSidebarBoundary({
-  collection,
-  genresPromise,
-}: {
-  collection: AnimeCollection;
-  genresPromise: Promise<string[]>;
-}) {
-  return <FilterSidebar genresPromise={genresPromise} collection={collection} />;
-}
-
-async function MobileFilterDrawerBoundary({
-  collection,
-  genresPromise,
-}: {
-  collection: AnimeCollection;
-  genresPromise: Promise<string[]>;
-}) {
-  return <MobileFilterDrawer genresPromise={genresPromise} collection={collection} />;
-}
-
 export function BrowsePageResults({
   collection,
   filters,
 }: {
   collection: AnimeCollection;
-  filters: import("@/features/anime/types/anime").AnimeFilters;
+  filters: AnimeFilters;
 }) {
   return (
     <>

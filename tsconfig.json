@@ -6,6 +6,8 @@
     "skipLibCheck": true,
     "strict": true,
     "noEmit": true,
+    // Tests import from "bun:test"; the rest of the app never does.
+    "types": ["bun"],
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",

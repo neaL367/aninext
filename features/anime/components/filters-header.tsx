@@ -33,7 +33,7 @@ export function FiltersHeader({
         <button
           type="button"
           onClick={onClear}
-          className="font-mono text-[0.75rem] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+          className="font-mono text-[0.75rem] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground focus-ring"
         >
           Reset
         </button>

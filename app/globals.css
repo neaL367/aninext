@@ -227,6 +227,20 @@
     @apply border-t border-border-soft;
   }
 
+  /* --- focus rings ---------------------------------------------------
+     The keyboard ring is a three-class chain (width, offset, colour) repeated
+     on almost every interactive element; at this count it becomes something
+     that can drift between components. Two offsets exist because small inline
+     links sit closer to their neighbours than card-sized targets do. */
+
+  .focus-ring {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal;
+  }
+
+  .focus-ring-wide {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal;
+  }
+
   /* --- card chrome ---------------------------------------------------
      A browse page renders 25 identical cards, and every one of them ships
      twice: once as markup and once inside the RSC payload. These utilities

@@ -3,7 +3,7 @@
 import { Suspense, use } from "react";
 import { browser } from "react-dom";
 
-import { isValidAiringOffset } from "@/features/anime/lib/airing";
+import { normalizeOffset, shiftEpochSecondsToOffset } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 type Format = "time" | "date-time";
@@ -21,10 +21,11 @@ function formatLabel(timestamp: number, format: Format, offsetMinutes?: number):
           hourCycle: "h23",
         };
 
-  if (typeof offsetMinutes === "number" && isValidAiringOffset(offsetMinutes)) {
+  const offset = normalizeOffset(offsetMinutes);
+  if (offset !== undefined) {
     // Wall-clock in the offset's timezone: shift the instant so the offset
     // becomes UTC, then format as UTC.
-    const shifted = new Date((timestamp + offsetMinutes * 60) * 1000);
+    const shifted = shiftEpochSecondsToOffset(timestamp, offset);
     return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(shifted);
   }
   return new Intl.DateTimeFormat("en-US", options).format(new Date(timestamp * 1000));

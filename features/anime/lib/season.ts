@@ -1,3 +1,5 @@
+import { shiftToOffset } from "@/lib/date";
+
 export const SEASONS = ["WINTER", "SPRING", "SUMMER", "FALL"] as const;
 
 /**
@@ -13,7 +15,7 @@ function getSeasonInfo(now: Date, offsetMinutes?: number) {
   if (typeof offsetMinutes !== "number" || !Number.isFinite(offsetMinutes)) {
     return { month: now.getMonth(), year: now.getFullYear() };
   }
-  const shifted = new Date(now.getTime() + offsetMinutes * 60_000);
+  const shifted = shiftToOffset(now, offsetMinutes);
   return { month: shifted.getUTCMonth(), year: shifted.getUTCFullYear() };
 }
 

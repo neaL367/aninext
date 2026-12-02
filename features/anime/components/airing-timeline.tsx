@@ -5,22 +5,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { BrowserOnly } from "@/components/ui/browser-only";
 import { LocalTime } from "@/components/ui/local-time";
 import { MediaImage } from "@/components/ui/media-image";
 import { Skeleton } from "@/components/ui/skeleton";
-import { isValidAiringOffset, type AiringContext } from "@/features/anime/lib/airing";
+import { type AiringContext } from "@/features/anime/lib/airing";
 import {
-  calendarDayToUtc,
   formatCountdown,
   formatFormat,
   getFaviconUrl,
-  getLocalOffsetMinutes,
-  getOffsetHour,
-  getOffsetTodayStr,
   getStreamingLinks,
   getTimezoneLabel,
   getTitle,
 } from "@/features/anime/lib/media-helpers";
+import { calendarDayNow, calendarDayToUtc, getLocalOffsetMinutes, hourInOffset } from "@/lib/date";
+import { animeHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 import { useNow } from "../hooks/use-now";
@@ -28,7 +27,6 @@ import { FILTER_ADULT_GENRES } from "../lib/filter-constants";
 import { EmptyState } from "./empty-state";
 
 import type { AiringScheduleNode } from "@/features/anime/types/anime";
-import type { Route } from "next";
 
 const FORMAT_FILTERS = ["ALL", "TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL"] as const;
 
@@ -95,14 +93,8 @@ export function AiringTimeline({
     if (context.offsetMinutes === undefined) setBrowserOffset(getLocalOffsetMinutes());
   }, [context.offsetMinutes]);
 
-  const offset = useMemo(
-    () =>
-      typeof context.offsetMinutes === "number" && isValidAiringOffset(context.offsetMinutes)
-        ? context.offsetMinutes
-        : browserOffset,
-    [browserOffset, context.offsetMinutes],
-  );
-  const isToday = useMemo(() => day === getOffsetTodayStr(offset), [day, offset]);
+  const offset = context.offsetMinutes ?? browserOffset;
+  const isToday = useMemo(() => day === calendarDayNow(offset), [day, offset]);
   const timezone = useMemo(() => getTimezoneLabel(offset), [offset]);
   const [formatFilter, setFormatFilter] = useState<(typeof FORMAT_FILTERS)[number]>("ALL");
   const didAutoScroll = useRef(false);
@@ -123,7 +115,7 @@ export function AiringTimeline({
   const bands = useMemo<Band[]>(() => {
     const map = new Map<number, AiringScheduleNode[]>();
     for (const schedule of sorted) {
-      const hour = getOffsetHour(schedule.airingAt, offset);
+      const hour = hourInOffset(schedule.airingAt, offset);
       const list = map.get(hour) ?? [];
       list.push(schedule);
       map.set(hour, list);
@@ -293,7 +285,7 @@ function ScheduleRow({
   if (phase === "aired" && !isLive) {
     return (
       <Link
-        href={`/anime/${media.id}` as Route<string>}
+        href={animeHref(media.id)}
         aria-label={`Open ${title}`}
         className="group flex items-center gap-3 border-b border-border-soft py-1.5 opacity-65 transition-opacity hover:opacity-100"
       >
@@ -316,7 +308,10 @@ function ScheduleRow({
           {title}
         </span>
         <span className="shrink-0 font-mono text-[0.75rem] text-muted-foreground">
-          Ep {item.episode} · {formatAgo(item.airingAt, now)} ago
+          Ep {item.episode} ·{" "}
+          <BrowserOnly fallback={<span aria-hidden>—</span>}>
+            {formatAgo(item.airingAt, now)} ago
+          </BrowserOnly>
         </span>
       </Link>
     );
@@ -325,7 +320,7 @@ function ScheduleRow({
   return (
     <div className={cn("border-b border-border-soft", isLive && "bg-signal/[0.045]")}>
       <Link
-        href={`/anime/${media.id}` as Route<string>}
+        href={animeHref(media.id)}
         aria-label={`Open ${title}`}
         className="group flex items-center gap-4 py-3"
       >
@@ -370,10 +365,18 @@ function ScheduleRow({
             <p className="line-clamp-1 font-serif text-base leading-snug text-foreground transition-colors group-hover:text-signal sm:text-lg">
               {title}
             </p>
-            {isUpcoming && (
-              <span className="shrink-0 font-mono text-[0.8125rem] tabular-nums text-muted-foreground">
-                in {countdown}
-              </span>
+            {isUpcoming && countdown && (
+              <BrowserOnly
+                fallback={
+                  <span className="shrink-0 font-mono text-[0.8125rem] tabular-nums text-muted-foreground">
+                    —
+                  </span>
+                }
+              >
+                <span className="shrink-0 font-mono text-[0.8125rem] tabular-nums text-muted-foreground">
+                  in {countdown}
+                </span>
+              </BrowserOnly>
             )}
           </div>
           <p className="mt-0.5 font-mono text-[0.75rem] uppercase tracking-[0.1em] text-muted-foreground">
@@ -430,12 +433,12 @@ export function AiringTimelineSkeleton() {
   return (
     <section className="space-y-6" aria-label="Day lineup">
       <div className="border-b border-border-soft pb-4">
-        <Skeleton className="h-9 w-40 rounded-[2px]" />
-        <Skeleton className="mt-2 h-3 w-56 rounded-[2px]" />
+        <Skeleton className="h-9 w-40" />
+        <Skeleton className="mt-2 h-3 w-56" />
       </div>
       <div className="flex flex-wrap items-center gap-4">
         {Array.from({ length: FORMAT_FILTERS.length }).map((_, index) => (
-          <Skeleton key={index} className="h-4 w-10 rounded-[2px]" />
+          <Skeleton key={index} className="h-4 w-10" />
         ))}
       </div>
       {/* The band count is unknowable before the day resolves (a quiet day has
@@ -445,19 +448,19 @@ export function AiringTimelineSkeleton() {
       {Array.from({ length: DEFAULT_BANDS }).map((_, band) => (
         <div key={band} className="space-y-2">
           <div className="flex items-center gap-3">
-            <Skeleton className="h-4 w-10 rounded-[2px]" />
+            <Skeleton className="h-4 w-10" />
             <Skeleton className="h-px flex-1" />
           </div>
           {Array.from({ length: band === 1 ? 2 : 1 }).map((_, row) => (
             <div key={row} className="flex items-center gap-4 border-b border-border-soft py-3">
               <div className="flex w-14 shrink-0 flex-col items-center gap-1">
-                <Skeleton className="h-4 w-10 rounded-[2px]" />
-                <Skeleton className="h-2 w-7 rounded-[2px]" />
+                <Skeleton className="h-4 w-10" />
+                <Skeleton className="h-2 w-7" />
               </div>
-              <Skeleton className="aspect-[2/3] w-14 rounded-[2px]" />
+              <Skeleton className="aspect-[2/3] w-14" />
               <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-3/4 max-w-sm rounded-[2px]" />
-                <Skeleton className="h-2.5 w-32 rounded-[2px]" />
+                <Skeleton className="h-4 w-3/4 max-w-sm" />
+                <Skeleton className="h-2.5 w-32" />
               </div>
             </div>
           ))}

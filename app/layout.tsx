@@ -3,9 +3,8 @@ import { BotIdClient } from "botid/client";
 import { GeistSerif } from "geist/font/serif/variable";
 import { Suspense } from "react";
 
+import { ClientBootstrap } from "@/components/client-bootstrap";
 import { OfflineBanner } from "@/components/offline-banner";
-import { Providers } from "@/components/providers";
-import { ScrollToTop } from "@/components/scroll-to-top";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader, SiteHeaderFallback } from "@/components/site-header";
 import { SiteMobileNav } from "@/components/site-mobile-nav";
@@ -63,34 +62,32 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {BOTID_ENABLED && <BotIdClient protect={BOT_PROTECTED_ROUTES} />}
       </head>
       <body className="font-sans antialiased">
-        <Providers>
-          <SearchCommand />
-          <div className="flex min-h-screen flex-col">
-            <a
-              href="#main-content"
-              className="sr-only z-[100] rounded-sm bg-background px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
-            >
-              Skip to content
-            </a>
-            <Suspense fallback={<SiteHeaderFallback />}>
-              <SiteHeader />
-            </Suspense>
-            <Suspense fallback={null}>
-              <ScrollToTop />
-            </Suspense>
-            <main id="main-content" className="min-w-0 flex-1 pb-20 md:pb-0">
-              {children}
-            </main>
-            <SiteFooter />
-            <Suspense fallback={null}>
-              <SiteMobileNav />
-            </Suspense>
-            <Suspense fallback={null}>
-              <ScrollToTopButton />
-            </Suspense>
-          </div>
-          <OfflineBanner />
-        </Providers>
+        <SearchCommand />
+        <div className="flex min-h-screen flex-col">
+          <a
+            href="#main-content"
+            className="sr-only z-[100] rounded-sm bg-background px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+          >
+            Skip to content
+          </a>
+          <Suspense fallback={<SiteHeaderFallback />}>
+            <SiteHeader />
+          </Suspense>
+          <Suspense fallback={null}>
+            <ClientBootstrap />
+          </Suspense>
+          <main id="main-content" className="min-w-0 flex-1 pb-20 md:pb-0">
+            {children}
+          </main>
+          <SiteFooter />
+          <Suspense fallback={null}>
+            <SiteMobileNav />
+          </Suspense>
+          <Suspense fallback={null}>
+            <ScrollToTopButton />
+          </Suspense>
+        </div>
+        <OfflineBanner />
         <Analytics />
       </body>
     </html>

@@ -88,6 +88,7 @@ export function HeroCarousel({ items }: { items: Media[] }) {
   };
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the carousel is a composite widget: the handlers implement drag and arrow-key paging, and it is focusable and labelled for exactly that role
     <section
       aria-roledescription="carousel"
       aria-label="Featured anime"
@@ -154,7 +155,7 @@ export function HeroCarousel({ items }: { items: Media[] }) {
             <button
               type="button"
               onClick={() => setIsPlaying((value) => !value)}
-              className="flex size-8 items-center justify-center rounded-full border border-white/20 text-white/80 transition-colors hover:border-white/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+              className="flex size-8 items-center justify-center rounded-full border border-white/20 text-white/80 transition-colors hover:border-white/50 hover:text-white focus-ring"
               aria-label={isPlaying ? "Pause slideshow" : "Play slideshow"}
               aria-pressed={isPlaying}
             >

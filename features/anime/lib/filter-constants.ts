@@ -1,36 +1,23 @@
-import { SEASONS } from "./season";
+import { MULTI_FILTER_KEYS, readFilters, type SearchParamSource } from "./filter-core";
 
-export const FILTER_FORMATS = [
-  "TV",
-  "TV_SHORT",
-  "MOVIE",
-  "SPECIAL",
-  "OVA",
-  "ONA",
-  "MUSIC",
-] as const;
+/**
+ * The UI view of a filter set.
+ *
+ * Validation and value vocabulary live in `filter-core`; this module owns how
+ * the sidebar presents filters — which controls are multi-select, how they are
+ * labelled and ordered, and how selection becomes a URL. `getFilterState` is a
+ * thin adapter over `readFilters`, not a second parser.
+ */
 
-export const FILTER_STATUSES = [
-  "FINISHED",
-  "RELEASING",
-  "NOT_YET_RELEASED",
-  "CANCELLED",
-  "HIATUS",
-] as const;
-
-export const FILTER_COUNTRIES = [
-  { value: "JP", label: "Japan" },
-  { value: "KR", label: "South Korea" },
-  { value: "CN", label: "China" },
-  { value: "TW", label: "Taiwan" },
-] as const;
-
-export const FILTER_SEASONS = SEASONS.map((season) => ({
-  value: season,
-  label: season.charAt(0) + season.slice(1).toLowerCase(),
-}));
-
-export const FILTER_ADULT_GENRES = ["Ecchi", "Hentai"] as const;
+export {
+  FILTER_ADULT_GENRES,
+  FILTER_COUNTRIES,
+  FILTER_FORMATS,
+  FILTER_SEASONS,
+  FILTER_STATUSES,
+  MULTI_FILTER_KEYS,
+  isValidFilterYear,
+} from "./filter-core";
 
 export type FilterKey =
   | "search"
@@ -42,6 +29,7 @@ export type FilterKey =
   | "country"
   | "isAdult";
 
+/** Form-shaped filters: every control is controlled, so empty is "" not undefined. */
 export type FilterState = {
   genre: string[];
   format: string[];
@@ -55,21 +43,12 @@ export type FilterState = {
 
 export type FacetFilterKey = Exclude<FilterKey, "search" | "isAdult">;
 
-export const MULTI_FILTER_KEYS = ["genre", "format", "status"] as const;
+/** Whatever `useSearchParams()` hands the sidebar. */
+export type SearchParamReader = SearchParamSource;
 
 export function isMultiFilter(key: FacetFilterKey): boolean {
   return MULTI_FILTER_KEYS.includes(key as (typeof MULTI_FILTER_KEYS)[number]);
 }
-
-export function isValidFilterYear(value: string): boolean {
-  const year = Number(value);
-  return /^\d{4}$/.test(value) && Number.isInteger(year) && year >= 1900 && year <= 2100;
-}
-
-export type SearchParamReader = {
-  get(name: string): string | null;
-  getAll(name: string): string[];
-};
 
 export const FILTER_TYPE_LABELS: Record<FilterKey, string> = {
   search: "Search",
@@ -93,32 +72,24 @@ export const FILTER_ORDER: FilterKey[] = [
   "isAdult",
 ];
 
-function isAllowed<T extends string>(value: string, options: readonly T[]): value is T {
-  return options.includes(value as T);
-}
-
+/**
+ * Client-side door: `useSearchParams()` projected into the form view-model.
+ *
+ * Uniqueness and validation belong to `readFilters`; this only adapts its
+ * `undefined`-based `AnimeFilters` to the empty-string defaults the inputs need.
+ */
 export function getFilterState(searchParams: SearchParamReader): FilterState {
-  const unique = (values: string[]) => [...new Set(values.filter(Boolean))];
-  const format = unique(
-    searchParams.getAll("format").filter((value) => isAllowed(value, FILTER_FORMATS)),
-  );
-  const status = unique(
-    searchParams.getAll("status").filter((value) => isAllowed(value, FILTER_STATUSES)),
-  );
-  const rawSeason = searchParams.get("season") ?? "";
-  const rawYear = searchParams.get("year") ?? "";
-  const rawCountry = searchParams.get("country") ?? "";
-  const rawSearch = searchParams.get("search") ?? "";
+  const filters = readFilters(searchParams);
 
   return {
-    genre: unique(searchParams.getAll("genre")),
-    format,
-    status,
-    season: FILTER_SEASONS.some(({ value }) => value === rawSeason) ? rawSeason : "",
-    year: isValidFilterYear(rawYear) ? rawYear : "",
-    country: FILTER_COUNTRIES.some(({ value }) => value === rawCountry) ? rawCountry : "",
-    search: rawSearch.trim(),
-    isAdult: searchParams.get("isAdult") === "true",
+    genre: filters.genre ?? [],
+    format: filters.format ?? [],
+    status: filters.status ?? [],
+    season: filters.season ?? "",
+    year: filters.year === undefined ? "" : String(filters.year),
+    country: filters.country ?? "",
+    search: filters.search ?? "",
+    isAdult: filters.isAdult === true,
   };
 }
 

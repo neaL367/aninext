@@ -26,8 +26,8 @@ export function AnimeAiringScheduleSkeleton() {
           key={i}
           className="flex items-center justify-between border-b border-border-soft py-2.5"
         >
-          <Skeleton className="h-3.5 w-20 rounded-[2px]" />
-          <Skeleton className="h-3 w-24 rounded-[2px]" />
+          <Skeleton className="h-3.5 w-20" />
+          <Skeleton className="h-3 w-24" />
         </div>
       ))}
     </div>

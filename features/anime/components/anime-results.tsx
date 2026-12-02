@@ -1,5 +1,5 @@
 import { renderBrowsePage } from "@/features/anime/components/browse-page-action";
-import { buildFilterHash } from "@/features/anime/lib/parse-filters";
+import { buildFilterHash } from "@/features/anime/lib/filter-core";
 
 import { BrowsePaginator } from "./browse-paginator";
 import { EmptySearch, EmptyFilters, EmptyUpcoming } from "./empty-states";

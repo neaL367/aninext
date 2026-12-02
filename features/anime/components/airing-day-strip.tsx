@@ -3,13 +3,8 @@
 import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
 
-import { isValidAiringOffset, type AiringContext } from "@/features/anime/lib/airing";
-import {
-  calendarDayToUtc,
-  getLocalOffsetMinutes,
-  getOffsetHour,
-  getOffsetTodayStr,
-} from "@/features/anime/lib/media-helpers";
+import { type AiringContext } from "@/features/anime/lib/airing";
+import { calendarDayNow, calendarDayToUtc, getLocalOffsetMinutes, hourInOffset } from "@/lib/date";
 import { cn } from "@/lib/utils";
 
 import type { AiringScheduleNode } from "@/features/anime/types/anime";
@@ -42,19 +37,16 @@ export function AiringDayStrip({
   // hydration (SSR-safe: unknown during prerender). Day links are always
   // clean (`/airing/2026-09-13`) — timezone resolves from the tz_offset
   // cookie server-side, never from the URL.
-  const displayOffset =
-    typeof context.offsetMinutes === "number" && isValidAiringOffset(context.offsetMinutes)
-      ? context.offsetMinutes
-      : browserOffset;
+  const displayOffset = context.offsetMinutes ?? browserOffset;
   const offset = displayOffset ?? 0;
-  const nowHour = useMemo(() => getOffsetHour(Date.now() / 1000, offset), [offset]);
-  const isTodayDay = useMemo(() => currentDay === getOffsetTodayStr(offset), [currentDay, offset]);
+  const nowHour = useMemo(() => hourInOffset(Date.now() / 1000, offset), [offset]);
+  const isTodayDay = useMemo(() => currentDay === calendarDayNow(offset), [currentDay, offset]);
 
   const bandHours = useMemo(() => {
     const hours = new Set<number>();
     for (const schedule of schedules) {
       if (!schedule.media) continue;
-      hours.add(getOffsetHour(schedule.airingAt, offset));
+      hours.add(hourInOffset(schedule.airingAt, offset));
     }
     return [...hours].sort((a, b) => a - b);
   }, [schedules, offset]);

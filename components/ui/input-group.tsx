@@ -46,18 +46,29 @@ function InputGroupAddon({
   align = "inline-start",
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
+  // Clicking the addon's padding focuses the group's control.
+  //
+  // Kept as a pointer affordance on purpose: the input it targets is reachable
+  // by Tab, so this click adds no capability a keyboard user lacks — it only
+  // makes the padding behave like the field it sits in. The addon is a plain
+  // div (its `role="group"` was removed: it grouped nothing), and only its own
+  // padding reacts; a button, link or the control keeps its own behaviour so
+  // focus is never yanked away from something interactive.
+  const focusControl = (event: React.MouseEvent) => {
+    if ((event.target as HTMLElement).closest("button, a, input, textarea, select")) return;
+    // The control is a sibling inside the group, not a child of the addon.
+    const control =
+      event.currentTarget.parentElement?.querySelector<HTMLElement>("input, textarea, select");
+    control?.focus();
+  };
+
   return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer-only convenience: the control this focuses is already reachable by Tab, so the click adds no capability a keyboard user lacks
     <div
-      role="group"
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest("button")) {
-          return;
-        }
-        e.currentTarget.parentElement?.querySelector("input")?.focus();
-      }}
+      onClick={focusControl}
       {...props}
     />
   );

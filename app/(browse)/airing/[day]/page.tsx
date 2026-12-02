@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { AiringDayView, AiringDayViewSkeleton } from "@/features/anime/components/airing-day-view";
 import { parseAiringOffset, parseDayParam } from "@/features/anime/lib/airing";
-import { localDateStr } from "@/features/anime/lib/media-helpers";
+import { formatLocalDay } from "@/lib/date";
 
 import type { Metadata, Route } from "next";
 
@@ -35,7 +35,7 @@ export default function AiringDayPage({
             // normalize to the clean canonical day URL — timezone now
             // resolves from the `tz_offset` cookie, never the URL.
             const day = parseDayParam(rawDay);
-            if (!day) redirect(`/airing/${localDateStr()}` as Route);
+            if (!day) redirect(`/airing/${formatLocalDay()}` as Route);
             if (typeof sp.offset === "string") redirect(`/airing/${day}` as Route);
             const cookieOffset = cookieStore.get("tz_offset")?.value;
             const resolvedOffset = cookieOffset ? parseAiringOffset(cookieOffset) : undefined;

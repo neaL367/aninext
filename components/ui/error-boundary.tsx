@@ -3,8 +3,9 @@
 import { catchError, type ErrorInfo } from "next/error";
 import { useEffect, useState } from "react";
 
-import { KIND_COPY } from "@/components/ui/source-error";
+import { ErrorPanel, RetryButton } from "@/components/ui/error-panel";
 import { AniListError } from "@/lib/anilist-errors";
+import { KIND_COPY, isRetryingKind } from "@/lib/source-error";
 
 function RateLimitCountdown({ seconds, onTick }: { seconds: number; onTick: () => void }) {
   const [remaining, setRemaining] = useState(seconds);
@@ -55,33 +56,25 @@ function ErrorFallback(props: { title: string }, { error, retry }: ErrorInfo) {
       ? "The source is temporarily unavailable. Try again shortly."
       : err.message || "An unexpected error occurred.");
 
+  const isRateLimited = anilistErr ? isRetryingKind(anilistErr.kind) : false;
+
   return (
-    <div className="flex flex-col items-start gap-3 border border-border-soft p-6">
-      <p className="font-mono text-[0.75rem] uppercase tracking-[0.16em] text-signal">Error</p>
-      <h2 className="font-serif text-2xl leading-none tracking-[-0.03em]">
-        {copy?.title ?? props.title}
-      </h2>
-      <p className="max-w-md text-sm leading-6 text-muted-foreground">{body}</p>
-      {err.digest && (
-        <p className="font-mono text-[0.75rem] uppercase tracking-[0.16em] text-muted-foreground">
-          Ref {err.digest}
-        </p>
-      )}
-      {anilistErr?.kind === "rate_limited" || anilistErr?.kind === "circuit_open" ? (
-        <RateLimitCountdown
-          seconds={Math.min(anilistErr.retryAfterSeconds ?? 30, 60)}
-          onTick={() => retry()}
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => retry()}
-          className="mt-1 border-b border-border-soft pb-1 font-mono text-[0.8125rem] uppercase tracking-[0.16em] text-foreground transition-colors hover:border-signal hover:text-signal focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
-        >
-          Try again
-        </button>
-      )}
-    </div>
+    <ErrorPanel
+      className="border border-border-soft p-6"
+      title={copy?.title ?? props.title}
+      message={body}
+      digest={err.digest}
+      action={
+        isRateLimited ? (
+          <RateLimitCountdown
+            seconds={Math.min(anilistErr?.retryAfterSeconds ?? 30, 60)}
+            onTick={() => retry()}
+          />
+        ) : (
+          <RetryButton onRetry={() => retry()} />
+        )
+      }
+    />
   );
 }
 

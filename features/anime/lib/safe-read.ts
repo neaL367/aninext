@@ -1,4 +1,4 @@
-import { sourceErrorInfo, type SourceErrorInfo } from "@/components/ui/source-error";
+import { sourceErrorInfo, type SourceErrorInfo } from "@/lib/source-error";
 
 export type SafeRead<T> = { data: T } | { error: SourceErrorInfo };
 

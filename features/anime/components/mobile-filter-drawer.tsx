@@ -21,10 +21,10 @@ import { FilterSidebarContent } from "./filter-sidebar";
 import type { AnimeCollection } from "@/features/anime/types/anime";
 
 export function MobileFilterDrawer({
-  genresPromise,
+  genres,
   collection,
 }: {
-  genresPromise: Promise<string[]>;
+  genres: readonly string[];
   collection: AnimeCollection;
 }) {
   "use memo";
@@ -61,7 +61,7 @@ export function MobileFilterDrawer({
         </SheetHeader>
         <div className="px-4 py-4">
           <FilterSidebarContent
-            genresPromise={genresPromise}
+            genres={genres}
             mobile
             collection={collection}
             state={state}

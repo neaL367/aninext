@@ -103,10 +103,15 @@ const nextConfig: NextConfig = {
               // for scripts until a nonce is affordable.
               "script-src 'self' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
-              // The favicon service redirects to t1/t2/t3.gstatic.com, which
-              // never appears in the server-rendered markup — only a real
-              // browser shows it.
-              "img-src 'self' data: https://s4.anilist.co https://i.ytimg.com https://img.youtube.com https://www.google.com https://*.gstatic.com",
+              // Images. Covers and banners come from AniList, trailer posters
+              // from YouTube, and the streaming favicon service redirects to
+              // t1/t2/t3.gstatic.com. Streaming *thumbnails* are the reason this
+              // is not a fixed allow-list: AniList reports whatever host the
+              // provider uses (crunchyroll, hidive, ...), they render through
+              // next/image with images.unoptimized, and the browser fetches them
+              // directly — so the host is not knowable ahead of time and a pinned
+              // list silently blocks them.
+              "img-src 'self' data: https:",
               "font-src 'self' data:",
               "frame-src https://www.youtube-nocookie.com",
               "connect-src 'self' https://graphql.anilist.co https://vitals.vercel-insights.com",

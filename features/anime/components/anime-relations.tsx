@@ -4,11 +4,11 @@ import Link from "next/link";
 import { MediaImage } from "@/components/ui/media-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getTitle, getCover } from "@/features/anime/lib/media-helpers";
+import { animeHref } from "@/lib/routes";
 
 import { EmptyState } from "./empty-state";
 
 import type { RelationEdge } from "@/features/anime/types/anime";
-import type { Route } from "next";
 
 export function AnimeRelations({ edges }: { edges: RelationEdge[] }) {
   if (edges.length === 0) {
@@ -20,7 +20,7 @@ export function AnimeRelations({ edges }: { edges: RelationEdge[] }) {
       tabIndex={0}
       role="list"
       aria-label="Related anime"
-      className="max-h-[360px] divide-y divide-border-soft overflow-y-auto border-t border-border-soft scrollbar-thin focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+      className="max-h-[360px] divide-y divide-border-soft overflow-y-auto border-t border-border-soft scrollbar-thin focus-ring"
     >
       {edges.map((edge, i) => {
         const node = edge.node;
@@ -33,7 +33,7 @@ export function AnimeRelations({ edges }: { edges: RelationEdge[] }) {
         return (
           <Link
             key={`${node.id}-${i}`}
-            href={`/anime/${node.id}` as Route<string>}
+            href={animeHref(node.id)}
             role="listitem"
             className="group flex items-center gap-3 py-2.5"
           >
@@ -76,10 +76,10 @@ export function AnimeRelationsSkeleton() {
     <div className="divide-y divide-border-soft border-t border-border-soft">
       {Array.from({ length: 4 }).map((_, i) => (
         <div key={i} className="flex items-center gap-3 py-2.5">
-          <Skeleton className="h-12 w-8 shrink-0 rounded-[2px]" />
+          <Skeleton className="h-12 w-8 shrink-0" />
           <div className="flex-1 space-y-2">
-            <Skeleton className="h-3 w-3/4 rounded-[2px]" />
-            <Skeleton className="h-2.5 w-16 rounded-[2px]" />
+            <Skeleton className="h-3 w-3/4" />
+            <Skeleton className="h-2.5 w-16" />
           </div>
         </div>
       ))}

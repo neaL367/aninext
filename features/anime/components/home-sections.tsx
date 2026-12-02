@@ -1,13 +1,14 @@
 import { ArrowUpRightIcon } from "lucide-react";
 import Link from "next/link";
-import { ViewTransition } from "react";
 
 import { MediaImage } from "@/components/ui/media-image";
 import { ViewAllLink } from "@/components/ui/view-all-link";
-import { formatFormat, getMediaCover, getMediaTitle } from "@/features/anime/lib/media-helpers";
+import { getMediaCover, getMediaMetaLine, getMediaTitle } from "@/features/anime/lib/media-helpers";
+import { animeHref } from "@/lib/routes";
 
 import { MediaCard } from "./media-card";
 import { MediaScore } from "./media-score";
+import { PosterHero } from "./poster-hero";
 import { SectionHeader } from "./section-header";
 
 import type { Media } from "@/features/anime/types/anime";
@@ -20,7 +21,6 @@ export function TrendingIndex({ items }: { items: Media[] }) {
 
   const lead = items[0];
   const rest = items.slice(1, 7);
-  const leadTitle = getMediaTitle(lead);
 
   return (
     <section aria-labelledby="trending">
@@ -31,44 +31,16 @@ export function TrendingIndex({ items }: { items: Media[] }) {
         action={<ViewAllLink href="/anime/trending">All trending</ViewAllLink>}
       />
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
-        <Link
-          href={`/anime/${lead.id}` as Route<string>}
-          className="group relative block min-h-[420px] overflow-hidden rounded-[3px] bg-surface-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal lg:min-h-[560px]"
-        >
-          {(lead.bannerImage ?? getMediaCover(lead, "extraLarge")) && (
-            <ViewTransition name={`anime-cover-${lead.id}`} share="morph" default="none">
-              <MediaImage
-                src={(lead.bannerImage ?? getMediaCover(lead, "extraLarge")) as string}
-                alt={leadTitle}
-                fill
-                priority
-                sizes="(min-width: 1024px) 52vw, 100vw"
-                className="object-cover transition-transform duration-[1200ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03] motion-reduce:transform-none"
-              />
-            </ViewTransition>
-          )}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 z-10 p-5 sm:p-7">
-            <div className="flex items-end justify-between gap-4">
-              <div className="min-w-0">
-                <p className="font-mono text-[0.8125rem] uppercase tracking-[0.16em] text-white/75">
-                  No. 01
-                </p>
-                <h3 className="mt-2 line-clamp-2 font-serif text-3xl leading-[1.02] tracking-[-0.03em] text-white sm:text-4xl">
-                  {leadTitle}
-                </h3>
-                <p className="mt-2 font-mono text-[0.8125rem] uppercase tracking-[0.12em] text-white/75">
-                  {[lead.format ? formatFormat(lead.format) : null, lead.seasonYear]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-              {lead.averageScore !== undefined && (
-                <MediaScore score={lead.averageScore} className="shrink-0 text-lg text-white/90" />
-              )}
-            </div>
-          </div>
-        </Link>
+        <PosterHero
+          media={lead}
+          priority
+          shareTransition
+          showScore
+          eyebrow="No. 01"
+          sizes="(min-width: 1024px) 52vw, 100vw"
+          titleClassName="mt-2 text-3xl leading-[1.02] tracking-[-0.03em] sm:text-4xl"
+          className="min-h-[420px] lg:min-h-[560px]"
+        />
 
         <ol className="divide-y divide-border-soft border-t border-border-soft">
           {rest.map((item, index) => {
@@ -77,8 +49,8 @@ export function TrendingIndex({ items }: { items: Media[] }) {
             return (
               <li key={item.id}>
                 <Link
-                  href={`/anime/${item.id}` as Route<string>}
-                  className="group flex items-center gap-4 py-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+                  href={animeHref(item.id)}
+                  className="group flex items-center gap-4 py-4 focus-ring"
                 >
                   <span className="w-6 shrink-0 font-mono text-[0.8125rem] tabular-nums text-muted-foreground">
                     {String(index + 2).padStart(2, "0")}
@@ -100,9 +72,7 @@ export function TrendingIndex({ items }: { items: Media[] }) {
                       {title}
                     </span>
                     <span className="mt-0.5 block font-mono text-[0.75rem] uppercase tracking-[0.12em] text-muted-foreground">
-                      {[item.format ? formatFormat(item.format) : null, item.seasonYear]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {getMediaMetaLine(item)}
                     </span>
                   </span>
                   {item.averageScore !== undefined && (
@@ -135,7 +105,6 @@ export function SeasonMosaic({
   if (items.length === 0) return null;
 
   const [lead, ...rest] = items;
-  const leadTitle = getMediaTitle(lead);
 
   return (
     <section aria-labelledby="season">
@@ -146,31 +115,12 @@ export function SeasonMosaic({
         action={<ViewAllLink href={href}>Full season</ViewAllLink>}
       />
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
-        <Link
-          href={`/anime/${lead.id}` as Route<string>}
-          className="group relative col-span-2 row-span-2 block aspect-[4/5] overflow-hidden rounded-[3px] bg-surface-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal sm:aspect-auto sm:min-h-[560px]"
-        >
-          {getMediaCover(lead, "extraLarge") && (
-            <MediaImage
-              src={getMediaCover(lead, "extraLarge") as string}
-              alt={leadTitle}
-              fill
-              sizes="(min-width: 640px) 42vw, 100vw"
-              className="object-cover transition-transform duration-[1200ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03] motion-reduce:transform-none"
-            />
-          )}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 p-5">
-            <h3 className="line-clamp-2 font-serif text-2xl leading-[1.05] tracking-[-0.03em] text-white sm:text-3xl">
-              {leadTitle}
-            </h3>
-            <p className="mt-1.5 font-mono text-[0.8125rem] uppercase tracking-[0.12em] text-white/75">
-              {[lead.format ? formatFormat(lead.format) : null, lead.seasonYear]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          </div>
-        </Link>
+        <PosterHero
+          media={lead}
+          sizes="(min-width: 640px) 42vw, 100vw"
+          titleClassName="text-2xl leading-[1.05] tracking-[-0.03em] sm:text-3xl"
+          className="col-span-2 row-span-2 aspect-[4/5] sm:aspect-auto sm:min-h-[560px]"
+        />
 
         {rest.slice(0, 4).map((item) => (
           <MediaCard key={item.id} media={item} coverTier="extraLarge" />
@@ -207,8 +157,8 @@ export function RankingList({
           return (
             <li key={item.id} className="border-b border-border-soft">
               <Link
-                href={`/anime/${item.id}` as Route<string>}
-                className="group flex items-baseline gap-4 py-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+                href={animeHref(item.id)}
+                className="group flex items-baseline gap-4 py-3.5 focus-ring"
               >
                 <span className="w-7 shrink-0 font-serif text-lg italic tabular-nums text-muted-foreground">
                   {String(index + 1).padStart(2, "0")}
@@ -218,9 +168,7 @@ export function RankingList({
                     {itemTitle}
                   </span>
                   <span className="mt-0.5 block font-mono text-[0.75rem] uppercase tracking-[0.12em] text-muted-foreground">
-                    {[item.format ? formatFormat(item.format) : null, item.seasonYear]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {getMediaMetaLine(item)}
                   </span>
                 </span>
                 {item.averageScore !== undefined && (
@@ -263,8 +211,8 @@ export function UpcomingStrip({
           return (
             <Link
               key={item.id}
-              href={`/anime/${item.id}` as Route<string>}
-              className="group relative block aspect-[16/10] overflow-hidden rounded-[3px] bg-surface-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+              href={animeHref(item.id)}
+              className="group relative block aspect-[16/10] overflow-hidden rounded-[3px] bg-surface-1 focus-ring-wide"
             >
               {banner && (
                 <MediaImage
@@ -317,6 +265,15 @@ export function GenreIndex({ genres }: { genres: string[] }) {
   );
 }
 
+/** The rule + title bar every section opens with, skeleton edition. */
+function SectionHeaderSkeleton({ widthClassName }: { widthClassName: string }) {
+  return (
+    <div className="mb-8 border-b border-border-soft pb-4">
+      <div className={`shimmer h-9 ${widthClassName} rounded-[2px]`} />
+    </div>
+  );
+}
+
 export function HomeSectionSkeleton({
   kind = "row",
 }: {
@@ -325,9 +282,7 @@ export function HomeSectionSkeleton({
   if (kind === "mosaic") {
     return (
       <section>
-        <div className="mb-8 border-b border-border-soft pb-4">
-          <div className="shimmer h-9 w-56 rounded-[2px]" />
-        </div>
+        <SectionHeaderSkeleton widthClassName="w-56" />
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
           <div className="col-span-2 row-span-2 shimmer min-h-[420px] rounded-[3px] sm:min-h-[560px]" />
           {Array.from({ length: 4 }).map((_, i) => (
@@ -341,9 +296,7 @@ export function HomeSectionSkeleton({
   if (kind === "list") {
     return (
       <section>
-        <div className="mb-8 border-b border-border-soft pb-4">
-          <div className="shimmer h-9 w-56 rounded-[2px]" />
-        </div>
+        <SectionHeaderSkeleton widthClassName="w-56" />
         <div className="grid grid-cols-1 gap-x-12 md:grid-cols-2">
           {Array.from({ length: 10 }).map((_, i) => (
             <div key={i} className="border-b border-border-soft py-4">
@@ -358,9 +311,7 @@ export function HomeSectionSkeleton({
   if (kind === "wide") {
     return (
       <section>
-        <div className="mb-8 border-b border-border-soft pb-4">
-          <div className="shimmer h-9 w-48 rounded-[2px]" />
-        </div>
+        <SectionHeaderSkeleton widthClassName="w-48" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 sm:gap-5">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="shimmer aspect-[16/10] rounded-[3px]" />
@@ -372,9 +323,7 @@ export function HomeSectionSkeleton({
 
   return (
     <section>
-      <div className="mb-8 border-b border-border-soft pb-4">
-        <div className="shimmer h-9 w-52 rounded-[2px]" />
-      </div>
+      <SectionHeaderSkeleton widthClassName="w-52" />
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <div className="shimmer min-h-[420px] rounded-[3px] lg:min-h-[560px]" />
         <div className="space-y-4">

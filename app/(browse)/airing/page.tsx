@@ -2,7 +2,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
-import { parseAiringOffset, parseAiringParams, visitorToday } from "@/features/anime/lib/airing";
+import { parseAiringOffset, parseAiringParams } from "@/features/anime/lib/airing";
+import { todayInOffset } from "@/lib/date";
 
 import type { Metadata, Route } from "next";
 
@@ -26,6 +27,6 @@ export default async function AiringPage({ searchParams }: PageProps<"/airing">)
   const cookieStore = await cookies();
   const cookieOffset = cookieStore.get("tz_offset")?.value;
   const { day } = parseAiringParams(sp);
-  const target = day ?? visitorToday(cookieOffset ? parseAiringOffset(cookieOffset) : undefined);
+  const target = day ?? todayInOffset(cookieOffset ? parseAiringOffset(cookieOffset) : undefined);
   redirect(`/airing/${target}` as Route);
 }

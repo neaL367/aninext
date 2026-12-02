@@ -3,17 +3,18 @@
 import Link from "next/link";
 import { useMemo } from "react";
 
+import { BrowserOnly } from "@/components/ui/browser-only";
 import { LocalTime } from "@/components/ui/local-time";
 import { MediaImage } from "@/components/ui/media-image";
 import { ViewAllLink } from "@/components/ui/view-all-link";
 import { formatCountdown, getAiringPhase, getTitle } from "@/features/anime/lib/media-helpers";
+import { animeHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 import { useNow } from "../hooks/use-now";
 import { SectionHeader } from "./section-header";
 
 import type { AiringScheduleNode } from "@/features/anime/types/anime";
-import type { Route } from "next";
 
 export function AiringHomeSection({ schedules }: { schedules: AiringScheduleNode[] }) {
   "use memo";
@@ -51,8 +52,8 @@ export function AiringHomeSection({ schedules }: { schedules: AiringScheduleNode
           return (
             <li key={`${item.media.id}-${item.episode}`}>
               <Link
-                href={`/anime/${item.media.id}` as Route<string>}
-                className="group flex items-center gap-4 py-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+                href={animeHref(item.media.id)}
+                className="group flex items-center gap-4 py-3.5 focus-ring"
               >
                 <span className="w-14 shrink-0 font-mono text-sm tabular-nums text-foreground">
                   <LocalTime timestamp={item.airingAt} />
@@ -83,7 +84,9 @@ export function AiringHomeSection({ schedules }: { schedules: AiringScheduleNode
                     isSoon ? "text-signal" : "text-muted-foreground",
                   )}
                 >
-                  {isSoon ? `in ${countdown}` : countdown}
+                  <BrowserOnly fallback={<span aria-hidden>—</span>}>
+                    {isSoon ? `in ${countdown}` : countdown}
+                  </BrowserOnly>
                 </span>
               </Link>
             </li>

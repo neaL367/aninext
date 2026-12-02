@@ -13,7 +13,7 @@ export function AnimeAiringScheduleList({ nodes }: { nodes: AiringScheduleNode[]
       tabIndex={0}
       role="list"
       aria-label="Upcoming episodes"
-      className="max-h-[260px] divide-y divide-border-soft overflow-y-auto border-t border-border-soft scrollbar-thin focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+      className="max-h-[260px] divide-y divide-border-soft overflow-y-auto border-t border-border-soft scrollbar-thin focus-ring"
     >
       {nodes.map((node) => (
         <div

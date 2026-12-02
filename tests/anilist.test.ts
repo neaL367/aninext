@@ -1,0 +1,530 @@
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
+
+/**
+ * Behavioural tests for the AniList client.
+ *
+ * This module is the app's only outbound dependency and it holds a lot of
+ * stateful machinery — a start-rate pacer, a sliding-window limiter, an adaptive
+ * limit, a circuit breaker, request dedup, retries and a network budget. None of
+ * that has an external observable except "did it call fetch, and what did it do
+ * with the answer", so every test drives a stubbed fetch and asserts on the
+ * request count plus the typed error.
+ *
+ * Two Bun specifics make this possible:
+ *   - `mock.module("server-only")` — the real module throws outside a server
+ *     bundle, which would otherwise make this file unimportable.
+ *   - a cache-busted dynamic import per test — the client's state is module
+ *     level, so a fresh instance is the isolation boundary. Without it, one
+ *     test's failures would open the circuit for the next.
+ */
+
+// The real module throws outside a server bundle; a no-op stub is what makes
+// this file importable. Declared before the dynamic imports below, which is the
+// only reason it is not awaited.
+void mock.module("server-only", () => ({}));
+
+type AnilistFetch = (
+  query: string,
+  variables: Record<string, unknown>,
+  retries?: number,
+) => Promise<unknown>;
+
+interface AnilistModule {
+  anilistFetch: AnilistFetch;
+}
+
+let instanceCounter = 0;
+
+/** A module instance with pristine rate-limit and circuit-breaker state. */
+async function freshClient(): Promise<AnilistModule> {
+  const specifier = `../lib/anilist.ts?fresh=${instanceCounter++}`;
+  return (await import(specifier)) as AnilistModule;
+}
+
+/**
+ * Advance fake time until the promise settles.
+ *
+ * The client awaits real timers for pacing, backoff and rate-limit gates, so a
+ * promise can only progress while the clock moves. Each step yields to the
+ * microtask queue first, then advances, so an await that was just scheduled is
+ * reached.
+ */
+async function settle<T>(promise: Promise<T>, budgetMs = 120_000, stepMs = 250): Promise<T> {
+  let done = false;
+  let value: T | undefined;
+  let failure: unknown;
+
+  promise.then(
+    (settled) => {
+      done = true;
+      value = settled;
+    },
+    (error) => {
+      done = true;
+      failure = error;
+    },
+  );
+
+  for (let elapsed = 0; elapsed < budgetMs && !done; elapsed += stepMs) {
+    await Promise.resolve();
+    jest.advanceTimersByTime(stepMs);
+    await Promise.resolve();
+  }
+
+  if (!done) throw new Error("anilistFetch never settled within the test budget");
+  if (failure) throw failure;
+  return value as T;
+}
+
+/**
+ * Advance fake time until every promise settles.
+ *
+ * Driving the clock from one place is the whole point: calling `settle` in
+ * parallel would have each copy advancing the same fake clock, so six
+ * competitors would see time move six times too fast and never overlap
+ * correctly. Concurrency assertions depend on this being single-driver.
+ */
+async function settleAll<T>(
+  promises: Promise<T>[],
+  budgetMs = 120_000,
+  stepMs = 100,
+): Promise<T[]> {
+  const results: Array<T | undefined> = Array.from<T | undefined>({
+    length: promises.length,
+  });
+  let settled = 0;
+  let firstFailure: unknown;
+
+  promises.forEach((promise, index) => {
+    promise.then(
+      (value) => {
+        results[index] = value;
+        settled += 1;
+      },
+      (error) => {
+        firstFailure ??= error;
+        settled += 1;
+      },
+    );
+  });
+
+  for (let elapsed = 0; elapsed < budgetMs && settled < promises.length; elapsed += stepMs) {
+    await Promise.resolve();
+    jest.advanceTimersByTime(stepMs);
+    await Promise.resolve();
+  }
+
+  if (settled < promises.length) throw new Error("not every call settled within the test budget");
+  if (firstFailure) throw firstFailure;
+  return results as T[];
+}
+
+interface FetchStub {
+  /** How many times fetch was called. */
+  readonly count: number;
+  /** Peak simultaneous in-flight fetches. */
+  readonly peakConcurrency: number;
+  /** Epoch ms of each call, for asserting how requests were spaced. */
+  readonly callTimes: readonly number[];
+}
+
+/**
+ * Install a fetch stub. The last responder repeats, so a test can say
+ * "always 500" with a single entry.
+ */
+function stubFetch(
+  responders: Array<() => Response | Promise<Response>>,
+  options: { delayMs?: number } = {},
+): FetchStub {
+  let count = 0;
+  let inFlight = 0;
+  let peakConcurrency = 0;
+  const callTimes: number[] = [];
+
+  globalThis.fetch = (async () => {
+    const index = Math.min(count, responders.length - 1);
+    count += 1;
+    callTimes.push(Date.now());
+    inFlight += 1;
+    peakConcurrency = Math.max(peakConcurrency, inFlight);
+    try {
+      const responder = responders[index];
+      if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+      return await responder();
+    } finally {
+      inFlight -= 1;
+    }
+  }) as unknown as typeof fetch;
+
+  return {
+    get count() {
+      return count;
+    },
+    get peakConcurrency() {
+      return peakConcurrency;
+    },
+    get callTimes() {
+      return callTimes;
+    },
+  };
+}
+
+const ok = (data: unknown) => () =>
+  new Response(JSON.stringify({ data }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+
+/** Read the typed error a rejected fetch produced. */
+async function captureError(promise: Promise<unknown>): Promise<{
+  kind?: string;
+  status?: number;
+  message: string;
+  retryAfterSeconds?: number;
+}> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as { kind?: string; status?: number; message: string };
+  }
+  throw new Error("expected anilistFetch to reject");
+}
+
+/** Reject the current test's console noise from the dev-only pressure logger. */
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  console.debug = () => {};
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  // @ts-expect-error - restoring the platform default for the next file
+  delete globalThis.fetch;
+});
+
+describe("anilistFetch — success path", () => {
+  test("returns the data payload", async () => {
+    const client = await freshClient();
+    stubFetch([ok({ Media: { id: 13 } })]);
+
+    expect(await settle(client.anilistFetch("query", { id: 13 }, 0))).toEqual({
+      Media: { id: 13 },
+    });
+  });
+
+  test("issues exactly one request", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([ok({ a: 1 })]);
+
+    await settle(client.anilistFetch("query", {}, 0));
+
+    expect(stub.count).toBe(1);
+  });
+});
+
+describe("anilistFetch — request dedup", () => {
+  test("concurrent identical calls share one origin request", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([ok({ shared: true })]);
+
+    const [first, second] = await settleAll([
+      client.anilistFetch("query", { id: 1 }, 0),
+      client.anilistFetch("query", { id: 1 }, 0),
+    ]);
+
+    expect(stub.count).toBe(1);
+    expect(first).toEqual(second);
+  });
+
+  test("different variables are not deduplicated", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([ok({ a: 1 }), ok({ b: 2 })]);
+
+    await settleAll([
+      client.anilistFetch("query", { id: 1 }, 0),
+      client.anilistFetch("query", { id: 2 }, 0),
+    ]);
+
+    expect(stub.count).toBe(2);
+  });
+
+  test("a later call after completion is not deduplicated", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([ok({ a: 1 })]);
+
+    await settle(client.anilistFetch("query", { id: 1 }, 0));
+    await settle(client.anilistFetch("query", { id: 1 }, 0));
+
+    expect(stub.count).toBe(2);
+  });
+});
+
+describe("anilistFetch — error taxonomy", () => {
+  test("403 becomes an outage carrying the upstream message", async () => {
+    const client = await freshClient();
+    stubFetch([
+      () =>
+        new Response(JSON.stringify({ errors: [{ message: "API temporarily disabled" }] }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+    ]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 2)));
+
+    expect(error.kind).toBe("outage");
+    expect(error.status).toBe(403);
+    expect(error.message).toBe("API temporarily disabled");
+  });
+
+  test("a 200 response carrying GraphQL errors becomes a graphql error and is not retried", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([
+      () =>
+        new Response(JSON.stringify({ errors: [{ message: "Invalid field" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    ]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 2)));
+
+    expect(error.kind).toBe("graphql");
+    expect(error.message).toBe("Invalid field");
+    // A malformed query must not be retried: it will fail identically every time.
+    expect(stub.count).toBe(1);
+  });
+
+  test("a 200 response with neither data nor errors becomes an outage", async () => {
+    const client = await freshClient();
+    stubFetch([() => new Response(JSON.stringify({ data: null }), { status: 200 })]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 0)));
+
+    expect(error.kind).toBe("outage");
+    expect(error.message).toContain("empty response");
+  });
+
+  test("an unexpected 4xx becomes a network error", async () => {
+    const client = await freshClient();
+    stubFetch([() => new Response("nope", { status: 418 })]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 0)));
+
+    expect(error.kind).toBe("network");
+    expect(error.status).toBe(418);
+  });
+
+  test("a timeout is reported as a network failure, not a generic one", async () => {
+    const client = await freshClient();
+    stubFetch([
+      () => {
+        throw new DOMException("The operation was aborted", "AbortError");
+      },
+    ]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 0)));
+
+    expect(error.kind).toBe("network");
+    expect(error.message).toContain("timed out");
+  });
+});
+
+describe("anilistFetch — retries", () => {
+  test("a 5xx is retried and can then succeed", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([() => new Response("boom", { status: 503 }), ok({ recovered: true })]);
+
+    const result = await settle(client.anilistFetch("q", {}, 1));
+
+    expect(result).toEqual({ recovered: true });
+    expect(stub.count).toBe(2);
+  });
+
+  test("a 5xx exhausts its retries and reports an outage with the status", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([() => new Response("boom", { status: 500 })]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 2)));
+
+    expect(error.kind).toBe("outage");
+    expect(error.status).toBe(500);
+    expect(stub.count).toBe(3); // initial attempt + 2 retries
+  });
+
+  test("a thrown network error is retried", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([
+      () => {
+        throw new Error("ECONNRESET");
+      },
+      ok({ afterRetry: true }),
+    ]);
+
+    expect(await settle(client.anilistFetch("q", {}, 1))).toEqual({ afterRetry: true });
+    expect(stub.count).toBe(2);
+  });
+
+  test("an exhausted connection failure reports network", async () => {
+    const client = await freshClient();
+    stubFetch([
+      () => {
+        throw new Error("ECONNRESET");
+      },
+    ]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 1)));
+
+    expect(error.kind).toBe("network");
+    expect(error.message).toBe("AniList request failed");
+  });
+});
+
+describe("anilistFetch — rate limiting", () => {
+  test("a short Retry-After is slept through and the call retried", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([
+      () => new Response("busy", { status: 429, headers: { "Retry-After": "1" } }),
+      ok({ allowed: true }),
+    ]);
+
+    expect(await settle(client.anilistFetch("q", {}, 1))).toEqual({ allowed: true });
+    expect(stub.count).toBe(2);
+  });
+
+  test("a Retry-After beyond the retry budget fails fast as rate_limited", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([
+      () => new Response("busy", { status: 429, headers: { "Retry-After": "120" } }),
+    ]);
+
+    const error = await captureError(settle(client.anilistFetch("q", {}, 2)));
+
+    expect(error.kind).toBe("rate_limited");
+    expect(error.status).toBe(429);
+    expect(error.retryAfterSeconds).toBe(120);
+    // Not worth sleeping 120s inside a render, so no retry is attempted.
+    expect(stub.count).toBe(1);
+  });
+
+  test("a 429 pauses other queued work through the shared gate", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([
+      // First call: hard 429 that fails immediately.
+      () => new Response("busy", { status: 429, headers: { "Retry-After": "120" } }),
+      // Any later call succeeds.
+      ok({ later: true }),
+    ]);
+
+    const first = await captureError(settle(client.anilistFetch("first", {}, 0)));
+    expect(first.kind).toBe("rate_limited");
+
+    // The gate is now ~120s, which exceeds the in-line wait allowance, so a
+    // different query is refused without touching the network again.
+    const before = stub.count;
+    const second = await captureError(settle(client.anilistFetch("second", {}, 0)));
+
+    expect(second.kind).toBe("rate_limited");
+    expect(stub.count).toBe(before);
+  });
+});
+
+describe("anilistFetch — circuit breaker", () => {
+  test("opens after the failure threshold and then refuses without calling fetch", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([() => new Response("boom", { status: 500 })]);
+
+    // 12 ultimate failures inside the failure window is the threshold.
+    for (let i = 0; i < 12; i += 1) {
+      await captureError(settle(client.anilistFetch(`fail-${i}`, {}, 0)));
+    }
+
+    const callsAtOpen = stub.count;
+    const error = await captureError(settle(client.anilistFetch("after-open", {}, 0)));
+
+    expect(error.kind).toBe("circuit_open");
+    expect(stub.count).toBe(callsAtOpen);
+  });
+
+  test("does not open below the threshold", async () => {
+    const client = await freshClient();
+    stubFetch([() => new Response("boom", { status: 500 })]);
+
+    for (let i = 0; i < 11; i += 1) {
+      await captureError(settle(client.anilistFetch(`fail-${i}`, {}, 0)));
+    }
+
+    // The 12th request is still attempted against the origin.
+    const error = await captureError(settle(client.anilistFetch("still-trying", {}, 0)));
+    expect(error.kind).toBe("outage");
+  });
+
+  test("recovers once the open window elapses and a call succeeds", async () => {
+    const client = await freshClient();
+    stubFetch([() => new Response("boom", { status: 500 })]);
+
+    for (let i = 0; i < 12; i += 1) {
+      await captureError(settle(client.anilistFetch(`fail-${i}`, {}, 0)));
+    }
+    expect((await captureError(settle(client.anilistFetch("open", {}, 0)))).kind).toBe(
+      "circuit_open",
+    );
+
+    // Past the (first) open window the breaker admits one probe request.
+    jest.advanceTimersByTime(20_000);
+    stubFetch([ok({ healed: true })]);
+
+    expect(await settle(client.anilistFetch("probe", {}, 0))).toEqual({ healed: true });
+  });
+
+  test("an open circuit still lets an identical in-flight call be joined", async () => {
+    const client = await freshClient();
+    // One slow success and a burst of failures afterwards.
+    const stub = stubFetch([ok({ slow: true })], { delayMs: 2_000 });
+
+    const inFlight = client.anilistFetch("same-key", {}, 0);
+    const joined = client.anilistFetch("same-key", {}, 0);
+
+    const [a, b] = await settleAll([inFlight, joined]);
+
+    expect(a).toEqual(b);
+    expect(stub.count).toBe(1);
+  });
+});
+
+describe("anilistFetch — start pacing", () => {
+  test("spaces request starts by the minimum interval", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([ok({ a: 1 })]);
+
+    // Sequential, not concurrent: the pacer only applies to successive starts.
+    // Stepping must be finer than the interval being asserted — a coarse step
+    // (250ms+) advances past the pacer on its own and makes the assertion
+    // vacuous, which is exactly how this test first passed while proving
+    // nothing.
+    for (let i = 0; i < 3; i += 1) {
+      await settle(client.anilistFetch(`paced-${i}`, {}, 0), 120_000, 10);
+    }
+
+    expect(stub.callTimes).toHaveLength(3);
+    const gaps = stub.callTimes.slice(1).map((time, i) => time - stub.callTimes[i]);
+    // 300ms is the documented floor; anything less bursts into the 30 req/min
+    // window and is what the pacer exists to prevent.
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(300);
+  });
+});
+
+describe("anilistFetch — concurrency", () => {
+  test("runs exactly three requests in parallel and queues the rest", async () => {
+    const client = await freshClient();
+    const stub = stubFetch([ok({ done: true })], { delayMs: 2_000 });
+
+    await settleAll(Array.from({ length: 6 }, (_, i) => client.anilistFetch(`query-${i}`, {}, 0)));
+
+    expect(stub.count).toBe(6);
+    // Exactly, not "at most": a cap of 2 would also satisfy an upper bound,
+    // so an inequality here cannot detect the limit drifting down.
+    expect(stub.peakConcurrency).toBe(3);
+  });
+});

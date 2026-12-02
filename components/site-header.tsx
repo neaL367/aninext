@@ -28,7 +28,7 @@ export function SiteHeader() {
       <div className="mx-auto flex h-14 w-full max-w-[1760px] items-center gap-8 px-4 sm:px-7 lg:px-10">
         <Link
           href="/"
-          className="group flex shrink-0 items-baseline gap-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+          className="group flex shrink-0 items-baseline gap-1 focus-ring-wide"
           aria-label="AniNext home"
         >
           <span className="font-serif text-[1.35rem] leading-none tracking-[-0.03em] text-foreground">
@@ -71,7 +71,7 @@ export function SiteHeader() {
             onClick={() => document.dispatchEvent(new CustomEvent("open-search"))}
             aria-label="Search anime"
             aria-keyshortcuts="Control+K Meta+K"
-            className="group flex h-9 items-center gap-2.5 rounded-sm px-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+            className="group flex h-9 items-center gap-2.5 rounded-sm px-2 text-muted-foreground transition-colors hover:text-foreground focus-ring"
           >
             <SearchIcon aria-hidden="true" className="size-4" strokeWidth={1.5} />
             <kbd className="hidden font-mono text-[0.8125rem] tracking-[0.12em] text-muted-foreground transition-colors group-hover:text-muted-foreground sm:inline">

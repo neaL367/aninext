@@ -1,3 +1,7 @@
+import { getLocalOffsetMinutes } from "@/lib/date";
+
+import { formatFormat } from "./labels";
+
 import type {
   Media,
   MediaTitle,
@@ -6,6 +10,9 @@ import type {
 } from "@/features/anime/types/anime";
 
 export { formatFormat, formatStatus } from "./labels";
+
+/** Calendar arithmetic lives in `@/lib/date`; re-exported for media reads. */
+export { calendarDayToUtc, getLocalOffsetMinutes } from "@/lib/date";
 
 const STREAMING_SITES = [
   "crunchyroll",
@@ -48,14 +55,22 @@ export function getMediaCover(media: Media, tier?: CoverTier): string | undefine
   return getCover(media.coverImage, tier);
 }
 
+/**
+ * The one-line "TV · 2026" metadata run used under every card title.
+ *
+ * It reads the same in six places, so it is built once: two independent values
+ * that may each be missing, joined only when both are present.
+ */
+export function getMediaMetaLine(media: Media): string {
+  return [media.format ? formatFormat(media.format) : null, media.seasonYear]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function stripHtml(value?: string): string | undefined {
   if (!value) return undefined;
   const text = value.replace(/<[^>]*>/g, "").trim();
   return text || undefined;
-}
-
-export function fromAiringTimestamp(unixSeconds: number): Date {
-  return new Date(unixSeconds * 1000);
 }
 
 export type AiringPhase = "upcoming" | "live" | "aired";
@@ -79,59 +94,18 @@ export function formatCountdown(airingAt: number, now = Date.now() / 1000): stri
   return `${minutes}m`;
 }
 
-/**
- * A `YYYY-MM-DD` calendar day as a Date pinned to UTC midnight.
- *
- * `new Date(day + "T00:00:00")` parses in the *runtime's* zone (UTC on the
- * server, the visitor's in the browser), so the weekday label could land on a
- * different day than the one the URL names. Parse and format both in UTC.
- */
-export function calendarDayToUtc(day: string): Date | null {
-  const date = new Date(day + "T00:00:00Z");
-  return Number.isFinite(date.getTime()) ? date : null;
-}
-
-export function localDateStr(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-/**
- * Minutes east of UTC for the given instant (Bangkok +7 → 420, New York -5 → -300).
- * getTimezoneOffset() returns minutes BEHIND UTC, so the sign is inverted.
- * Must be read client-side: the server cannot know the visitor's timezone.
- */
-export function getLocalOffsetMinutes(date: Date = new Date()): number {
-  return -date.getTimezoneOffset();
-}
-
 /** Compact timezone label, e.g. "GMT+7", "GMT-5", "GMT+5:30". Defaults to the
  * browser/visitor offset when no offset is given. */
 export function getTimezoneLabel(offsetMinutes?: number): string {
-  const o =
+  const offset =
     typeof offsetMinutes === "number" && Number.isFinite(offsetMinutes)
       ? offsetMinutes
       : getLocalOffsetMinutes();
-  const sign = o >= 0 ? "+" : "-";
-  const abs = Math.abs(o);
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
   const hours = Math.floor(abs / 60);
   const minutes = abs % 60;
   return `GMT${sign}${hours}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""}`;
-}
-
-/** Hour (0-23) of an epoch second within the offset-defined local day. */
-export function getOffsetHour(epochSeconds: number, offsetMinutes: number): number {
-  return new Date((epochSeconds + offsetMinutes * 60) * 1000).getUTCHours();
-}
-
-/** Current calendar date (YYYY-MM-DD) in the offset's timezone. */
-export function getOffsetTodayStr(offsetMinutes: number): string {
-  const d = new Date(Date.now() + offsetMinutes * 60_000);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(
-    d.getUTCDate(),
-  ).padStart(2, "0")}`;
 }
 
 export function isSafeExternalUrl(value: string | undefined): value is string {

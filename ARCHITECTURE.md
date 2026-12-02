@@ -60,30 +60,38 @@ features/
     types/
       anime.ts                      # Domain types (Media, PageResult, …)
     hooks/
-      use-filter-state.ts           # searchParams → filter state
-      use-now.ts                    # 30s clock via useSyncExternalStore
-      use-filter-actions.ts         # filter state → router.replace
+      use-filter-state.ts           # searchParams → the sidebar's filter view-model
+      use-filter-actions.ts         # filter action → router.replace
       use-infinite-scroll.ts        # Page cursor, cooldown, retry
+      use-browse-restore.ts         # Refill a previous visit's depth, then scroll
+      use-active-page.ts            # Which page is under the sticky header
       use-now.ts                    # 30s clock via useSyncExternalStore
       use-reduced-motion.ts
     lib/
-      airing.ts                     # Day windows, visitor timezone math
+      filter-core.ts                # Filter vocabulary + the ONE parser/hasher
+      filter-constants.ts           # Filter UI view-model over filter-core
+      parse-filters.ts              # Server-side adapter over filter-core
+      browse-session.ts             # Persisted browse depth + scroll offset
+      airing.ts                     # Day windows; delegates date math to lib/date
       anime-nodes.ts                # Null-edge compaction at the data boundary
       collection-config.ts          # Per-collection AniList variables + copy
-      filter-constants.ts  parse-filters.ts  labels.ts  score.ts  season.ts
-      media-helpers.ts
+      labels.ts  score.ts  season.ts  media-helpers.ts
     components/                     # Every section, card and control for /anime/*
 
 components/
-  providers.tsx                     # Timezone cookie writer
+  client-bootstrap.tsx              # tz_offset cookie writer + scroll reset on navigation
   site-header.tsx  site-footer.tsx  site-mobile-nav.tsx
-  scroll-to-top.tsx  offline-banner.tsx
-  ui/                               # primitives still in use, incl. source-error.tsx
+  offline-banner.tsx
+  ui/                               # primitives still in use, incl. error-panel.tsx, source-error.tsx
 
 lib/
   anilist.ts                        # GraphQL client: limits, retries, circuit breaker
   anilist-errors.ts                 # AniListError + kind union
+  source-error.ts                   # Failure → renderable value (no React; leaf layer)
+  date.ts                           # The ONLY calendar-day / UTC-offset arithmetic
+  routes.ts                         # Typed link builders (animeHref, airingDayHref)
   utils.ts
+  site.ts
 ```
 
 ### 1.2 Global Configuration
@@ -131,7 +139,7 @@ The `stale` window is doubled relative to the original plan on purpose: the upst
 
 **Partial Prefetching, precisely.** Next.js prefetches one reusable shell **per route template**, not per link. A grid of 40 `MediaCard`s linking to `/anime/[id]` triggers exactly one shell prefetch for that template, cached client-side and reused across every card — not 40 separate requests. This means the default (`prefetch="auto"`, i.e. no `prefetch` prop) is already cheap on `MediaCard`; see §3.10 for what `HoverPrefetchLink` actually buys on top of that baseline.
 
-**Error boundaries.** `components/error-boundary.tsx` is built on the stable `catchError` API, not a third-party error-boundary library, because it's the only mechanism that doesn't swallow `notFound()`/`redirect()` calls thrown from Server Components beneath it, and it exposes a retry function.
+**Error boundaries.** `components/ui/error-boundary.tsx` is built on the stable `catchError` API, not a third-party error-boundary library, because it's the only mechanism that doesn't swallow `notFound()`/`redirect()` calls thrown from Server Components beneath it, and it exposes a retry function.
 
 A boundary alone **cannot** carry the AniList error type: Next forwards a Server Component error to the client as a generic message plus a `digest`, so `instanceof AniListError` is always false there and every failure would collapse into one fallback. Degraded reads are therefore converted into a value on the server by `features/anime/lib/safe-read.ts` and rendered as `components/ui/source-error.tsx`, which is what keeps rate-limited / outage / network states distinct in production. Detection is structural (`name` + `kind`) rather than `instanceof`, because the server bundle can carry more than one copy of `lib/anilist-errors`.
 
@@ -213,12 +221,13 @@ A fast, visual entry point that sells the breadth of the catalog and routes peop
 
 ```text
 [Site Header]
-├── <HeroBanner />              — Full-bleed featured anime (trending #1), CTA into detail
-├── <SectionRow title="Trending Now" href="/anime/trending" />
-├── <SectionRow title="Popular This Season" href="/anime/popular" />
-├── <SectionRow title="Top 100" href="/anime/top100" />
-├── <SectionRow title="Upcoming" href="/anime/upcoming" />
-├── <GenrePills />               — Quick links into /anime/trending?genre=X
+├── <HeroCarousel />            — Full-bleed featured anime (hero-carousel.tsx)
+├── <TrendingIndex />           — 01 Trending: large still + numbered ledger
+├── <SeasonMosaic />            — 02 This season: poster + four covers
+├── <AiringNowSection />        — 03 Tonight (airing-home-section.tsx)
+├── <RankingList />             — 04 Top 100 ledger
+├── <UpcomingStrip />           — 05 Coming soon
+├── <GenreIndex />              — 06 By mood: links into /anime/trending?genre=X
 [Site Footer]
 ```
 
@@ -230,10 +239,11 @@ Trending leads because it's the most volatile, highest-engagement signal — it'
 
 ```text
 HomePage (server)
-├── HeroBanner (server, async)
-├── SectionRow × 4 (server, async each — independent Suspense)
+├── HeroCarousel (client — drag, arrow keys, autoplay)
+├── HomeTrending / HomeSeason / HomeTonight / HomeRanking / HomeUpcoming
+│   (server, async, each its own Suspense boundary; see home-featured.tsx)
 │   └── MediaCard × N (server)
-└── GenrePills (server — static list from cached genre query)
+└── HomeGenres (server — reads the GENRES constant, not a query)
 ```
 
 ### 2.5 Server / Client Boundary
@@ -283,7 +293,7 @@ query HomeSection(
 }
 ```
 
-`GenrePills` reads `GenreCollection` — a root field returning `[String]`, the full list of valid AniList genres, cached under `anime:genres` with the `static` profile since it changes essentially never.
+`HomeGenres` does not query at all: AniList's genre list is a closed set of nineteen values, so `GENRES` in `anime-queries.ts` is a plain constant. Serving it from there removes an origin call from every cold homepage and browse render.
 
 ### 2.7 Cache Architecture
 
@@ -291,11 +301,11 @@ Reuses the collection-scoped tags from §3.9 (`anime:browse:trending:{}`, etc.) 
 
 ### 2.8 Prefetch Architecture
 
-`SectionRow` "See all" links to `/anime/trending` etc. use `HoverPrefetchLink` (§1.3) — these are the five highest-value destinations on the site, worth the deeper per-link prefetch. `MediaCard` links use the default `prefetch="auto"` (shell-only, shared per §1.3).
+The section "See all" links to `/anime/trending` etc. use `HoverPrefetchLink` (§1.3) — these are the five highest-value destinations on the site, worth the deeper per-link prefetch. `MediaCard` links use the default `prefetch="auto"` (shell-only, shared per §1.3).
 
 ### 2.9–2.10 Streaming & Suspense
 
-Each `SectionRow` is its own `<Suspense>` boundary with a skeleton matching its exact card count and aspect ratio — a slow AniList response on one row never blocks the others.
+Each homepage section is its own `<Suspense>` boundary with a skeleton matching its exact card count and aspect ratio — a slow AniList response on one row never blocks the others.
 
 ### 2.11 State Management
 
@@ -303,18 +313,18 @@ None. Fully static composition of server data.
 
 ### 2.12–2.14 Loading, Error, Empty
 
-- Loading: per-row skeleton (`SectionRowSkeleton`, fixed card count, zero CLS).
+- Loading: per-section skeleton (`HomeSectionSkeleton`, fixed card count, zero CLS).
 - Error: `ErrorBoundary` per row — a failed row shows a compact "Couldn't load this row" inline, not a full-page failure.
-- Empty: not realistically reachable (AniList always has trending/popular data), but each `SectionRow` still guards against a zero-length response with a "Nothing here yet" fallback rather than rendering an empty row.
+- Empty: not realistically reachable (AniList always has trending/popular data), but each section still guards against a zero-length response with a "Nothing here yet" fallback rather than rendering an empty row.
 
 ### 2.15 Responsive Behavior
 
-`SectionRow` is a horizontally scrollable flex row on mobile (snap-scroll, no wrap), becomes a static grid-like row with visible overflow arrows on desktop.
+Section layouts differ per kind (`row` / `mosaic` / `list` / `wide`) rather than sharing one responsive row; each is a static grid that reflows to one column on mobile.
 
 ### 2.16 Accessibility Checklist
 
-- [ ] `HeroBanner` CTA is a real `<a>`/`<Link>`, not a div with a click handler
-- [ ] `SectionRow`: `aria-label` per row naming the collection, horizontal scroll reachable via keyboard (`tabindex` on the scroll container or arrow-key roving on cards)
+- [x] `HeroCarousel` CTA is a real `<a>`/`<Link>`, not a div with a click handler
+- [x] Each section names its collection via `aria-labelledby` on `SectionHeader`'s heading id
 - [ ] Images: meaningful `alt` (`"${title} cover"`), decorative banner images `alt=""`
 - [ ] `prefers-reduced-motion`: hero autoplay/parallax (if any) disabled
 
@@ -327,17 +337,17 @@ None. Fully static composition of server data.
 ### 2.18 Performance Checklist
 
 - [ ] Hero image: `priority` on the `<Image>`, explicit `sizes`
-- [ ] Below-fold `SectionRow` images: `loading="lazy"`
+- [x] Below-fold section images: `loading="lazy"`
 - [ ] No client JS beyond theme toggle / header interactions
 
 ### 2.19 Animation Opportunities
 
-`Crossfade` around each `SectionRow`'s content — rows crossfade in as they resolve rather than popping in. Card → detail uses `view-transition-name: browse-card-{id}` on the cover image, shared with the browse grid (§3.21) so the same transition works from either entry point.
+`Crossfade` around each section's content — rows crossfade in as they resolve rather than popping in. Card → detail uses `view-transition-name: browse-card-{id}` on the cover image, shared with the browse grid (§3.21) so the same transition works from either entry point.
 
 ### 2.20 Future Extensibility
 
 - A "Continue watching" or "For you" row is explicitly out of scope (§ scope note) — it requires accounts.
-- Additional rows (e.g., "Recently Added") are additive: new `collection-config.ts` entry, new `SectionRow`.
+- Additional rows (e.g., "Recently Added") are additive: a new `collection-config.ts` entry plus a new section component.
 
 ### 2.21 Folder Structure for This Page
 
@@ -411,7 +421,7 @@ export default function AnimeIndexPage() {
 ```text
 [Site Header]
 ├── <CollectionNav />           — Tab bar: Trending | Popular | Top 100 | Upcoming | All-Time
-├── <PageHeading />             — H1 per collection
+├── <h1>                        — pageHeading from collection-config.ts
 ├── <SearchBar />                — Sticky below heading
 ├── [Desktop Layout]
 │   ├── <FilterSidebar />       — Left sidebar (desktop), drawer (mobile)
@@ -421,10 +431,11 @@ export default function AnimeIndexPage() {
 │   │   ├── Status checkboxes
 │   │   ├── Country select
 │   │   └── Adult content toggle
-│   └── <ResultsArea />
+│   └── <BrowsePageResults />   — browse-page-shell.tsx
 │       ├── <ActiveFilters />   — Removable chips
-│       ├── <ResultCount />     — "1,234 results"
-│       └── <MediaGrid />       — Infinite-scrolling grid
+│       └── <BrowsePaginator /> — Infinite-scrolling grid
+│           ├── <ResultsGrid /> / <MediaGrid />
+│           └── <BrowsePageRail /> — floating page numbers
 [Site Footer]
 ```
 

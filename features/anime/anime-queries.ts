@@ -3,13 +3,13 @@ import { cacheTag, cacheLife } from "next/cache";
 
 import { anilistFetch } from "@/lib/anilist";
 import { AniListError } from "@/lib/anilist-errors";
+import { addDays, calendarDayFromEpoch, formatLocalDay, normalizeOffset } from "@/lib/date";
 
 import { ANIME_CACHE } from "./anime-cache";
-import { addDays, dateStrFromEpoch, getAiringDayBounds, isValidAiringOffset } from "./lib/airing";
+import { getAiringDayBounds } from "./lib/airing";
 import { compact, compactEdges, compactRecommendations } from "./lib/anime-nodes";
 import { getCollectionConfig } from "./lib/collection-config";
-import { localDateStr } from "./lib/media-helpers";
-import { buildFilterHash } from "./lib/parse-filters";
+import { buildFilterHash } from "./lib/filter-core";
 import { getCurrentSeason } from "./lib/season";
 
 import type {
@@ -271,7 +271,15 @@ export async function getHomeFeed(bucket: number): Promise<HomeFeed> {
   };
 }
 
-export const STATIC_GENRES = [
+/**
+ * AniList's genre list is a closed set of nineteen values, and it is the only
+ * thing this app ever asked the API for that never changes in practice.
+ *
+ * It is a constant rather than a cached read: serving it from here removes an
+ * origin call from every cold homepage and browse render — and one more thing
+ * that can time out. Consumers that need a mutable list spread it themselves.
+ */
+export const GENRES = [
   "Action",
   "Adventure",
   "Comedy",
@@ -292,16 +300,6 @@ export const STATIC_GENRES = [
   "Supernatural",
   "Thriller",
 ] as const;
-
-/**
- * AniList's genre list is a closed set of nineteen values, and it is the only
- * thing this app ever asked the API for that never changes in practice. Serving
- * it from the constant removes an origin call from every cold homepage and
- * browse render — and one more thing that can time out.
- */
-export async function getGenres(): Promise<string[]> {
-  return [...STATIC_GENRES];
-}
 
 const HERO_FIELDS = `
   id
@@ -553,7 +551,7 @@ export async function getAiringWeek(
   // a `'use cache'` body may not read the clock, and it was silently reaching
   // for a value captured into the cache entry — so a cached week would keep
   // anchoring on the day it was first computed.
-  today: string = localDateStr(),
+  today: string = formatLocalDay(),
 ): Promise<{
   days: { day: string; count: number }[];
   schedules: Record<string, AiringScheduleNode[]>;
@@ -565,10 +563,7 @@ export async function getAiringWeek(
   cacheTag("anime", ANIME_CACHE.airingDay(`week:${day}`, offsetMinutes ?? -1));
   cacheLife("airing");
 
-  const safeOffset =
-    typeof offsetMinutes === "number" && isValidAiringOffset(offsetMinutes)
-      ? offsetMinutes
-      : undefined;
+  const safeOffset = normalizeOffset(offsetMinutes);
   // ISO dates compare lexicographically = chronologically.
   const anchor = day >= today && day <= addDays(today, 6) ? today : day;
   const days = Array.from({ length: 7 }, (_, i) => addDays(anchor, i));
@@ -584,7 +579,7 @@ export async function getAiringWeek(
   const counts = new Array<number>(7).fill(0);
   const schedules: Record<string, AiringScheduleNode[]> = {};
   for (const s of weekItems) {
-    const dayStr = dateStrFromEpoch(s.airingAt, offset);
+    const dayStr = calendarDayFromEpoch(s.airingAt, offset);
     const idx = days.indexOf(dayStr);
     if (idx >= 0) counts[idx] += 1;
     (schedules[dayStr] ??= []).push(s);

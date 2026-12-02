@@ -23,7 +23,7 @@ export function FilterButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "flex min-h-8 min-w-0 items-center justify-start rounded-[2px] px-2 py-1 text-left font-mono text-[0.8125rem] leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal",
+        "flex min-h-8 min-w-0 items-center justify-start rounded-[2px] px-2 py-1 text-left font-mono text-[0.8125rem] leading-tight transition-colors focus-ring",
         active
           ? "bg-signal text-white"
           : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",

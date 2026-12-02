@@ -69,7 +69,7 @@ export function SearchBar() {
             onClick={handleClear}
             aria-label="Clear search"
             title="Clear search"
-            className="flex size-7 shrink-0 items-center justify-center rounded-[2px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+            className="flex size-7 shrink-0 items-center justify-center rounded-[2px] text-muted-foreground transition-colors hover:text-foreground focus-ring"
           >
             <XIcon className="size-3.5" />
           </button>

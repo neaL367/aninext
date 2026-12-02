@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useMemo } from "react";
 
+import { BrowserOnly } from "@/components/ui/browser-only";
 import { LocalTime } from "@/components/ui/local-time";
 import { MediaImage } from "@/components/ui/media-image";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,6 +16,7 @@ import {
   getStreamingLinks,
   getTitle,
 } from "@/features/anime/lib/media-helpers";
+import { animeHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 import { useNow } from "../hooks/use-now";
@@ -22,7 +24,6 @@ import { FILTER_ADULT_GENRES } from "../lib/filter-constants";
 import { EpisodeProgress } from "./episode-progress";
 
 import type { AiringScheduleNode } from "@/features/anime/types/anime";
-import type { Route } from "next";
 
 function isAdultContent(media: AiringScheduleNode["media"]): boolean {
   if (!media) return false;
@@ -104,7 +105,7 @@ export function AiringNow({
 
         <div className="relative flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:gap-6 sm:p-7">
           <Link
-            href={`/anime/${media.id}` as Route<string>}
+            href={animeHref(media.id)}
             aria-label={`Open ${title}`}
             className="group hidden shrink-0 sm:block"
           >
@@ -142,20 +143,20 @@ export function AiringNow({
               </span>
             </div>
 
-            <Link
-              href={`/anime/${media.id}` as Route<string>}
-              className="mt-2 block"
-              aria-label={`Open ${title}`}
-            >
+            <Link href={animeHref(media.id)} className="mt-2 block" aria-label={`Open ${title}`}>
               <h2 className="line-clamp-2 max-w-2xl font-serif text-2xl leading-[1.05] tracking-[-0.03em] text-foreground transition-colors hover:text-signal sm:text-3xl lg:text-4xl">
                 {title}
               </h2>
             </Link>
 
             <p className="mt-2 font-mono text-[0.8125rem] uppercase tracking-[0.1em] text-muted-foreground">
-              {phase === "live" && `Started ${formatAgo(featured.airingAt, now)}`}
-              {phase === "upcoming" && countdown && `In ${countdown}`}
-              {phase === "aired" && `Aired ${formatAgo(featured.airingAt, now)}`}
+              {/* Time-derived copy: rendered in the browser so the server and
+                  hydration passes can never disagree about it. */}
+              <BrowserOnly fallback={<span aria-hidden>—</span>}>
+                {phase === "live" && `Started ${formatAgo(featured.airingAt, now)}`}
+                {phase === "upcoming" && countdown && `In ${countdown}`}
+                {phase === "aired" && `Aired ${formatAgo(featured.airingAt, now)}`}
+              </BrowserOnly>
             </p>
 
             <div className="mt-3 max-w-md">
@@ -168,7 +169,7 @@ export function AiringNow({
 
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
               <Link
-                href={`/anime/${media.id}` as Route<string>}
+                href={animeHref(media.id)}
                 className="inline-flex min-h-9 items-center gap-1.5 font-mono text-[0.8125rem] uppercase tracking-[0.14em] text-foreground transition-colors hover:text-signal"
               >
                 Open
@@ -226,7 +227,7 @@ export function AiringNow({
               return (
                 <Link
                   key={`${itemMedia.id}-${item.episode}`}
-                  href={`/anime/${itemMedia.id}` as Route<string>}
+                  href={animeHref(itemMedia.id)}
                   className="group flex items-center gap-3 py-2.5"
                 >
                   <span className="w-12 shrink-0 font-mono text-[0.8125rem] tabular-nums text-foreground">
@@ -240,7 +241,9 @@ export function AiringNow({
                   </span>
                   {itemCountdown && (
                     <span className="w-16 shrink-0 text-right font-mono text-[0.75rem] tabular-nums text-signal">
-                      in {itemCountdown}
+                      <BrowserOnly fallback={<span aria-hidden>—</span>}>
+                        in {itemCountdown}
+                      </BrowserOnly>
                     </span>
                   )}
                 </Link>
@@ -264,22 +267,22 @@ export function AiringNowSkeleton() {
             <Skeleton className="aspect-[2/3] w-24 rounded-[3px] md:w-28" />
           </div>
           <div className="min-w-0 flex-1 space-y-3">
-            <Skeleton className="h-3 w-32 rounded-[2px]" />
-            <Skeleton className="h-9 w-3/4 max-w-xl rounded-[2px]" />
-            <Skeleton className="h-3 w-40 rounded-[2px]" />
+            <Skeleton className="h-3 w-32" />
+            <Skeleton className="h-9 w-3/4 max-w-xl" />
+            <Skeleton className="h-3 w-40" />
             <Skeleton className="h-1 w-56 rounded-full" />
-            <Skeleton className="h-3 w-24 rounded-[2px]" />
+            <Skeleton className="h-3 w-24" />
           </div>
         </div>
       </div>
       <div className="space-y-2">
-        <Skeleton className="h-3 w-14 rounded-[2px]" />
+        <Skeleton className="h-3 w-14" />
         <div className="divide-y divide-border-soft border-t border-border-soft">
           {Array.from({ length: 3 }).map((_, index) => (
             <div key={index} className="flex items-center gap-3 py-2.5">
-              <Skeleton className="h-3.5 w-12 rounded-[2px]" />
-              <Skeleton className="h-4 w-2/3 max-w-md rounded-[2px]" />
-              <Skeleton className="h-3 w-10 rounded-[2px]" />
+              <Skeleton className="h-3.5 w-12" />
+              <Skeleton className="h-4 w-2/3 max-w-md" />
+              <Skeleton className="h-3 w-10" />
             </div>
           ))}
         </div>

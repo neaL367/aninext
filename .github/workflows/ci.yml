@@ -18,11 +18,11 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      - name: Lint
-        run: bun run lint
-
-      - name: Format check
-        run: bun run format:check
+      # Type errors, layer violations, unit tests and formatting all fail here.
+      # `next build` is a separate step on purpose: it catches route-segment and
+      # cache-components errors that tsc cannot see.
+      - name: Verify
+        run: bun run verify
 
       - name: Build
         run: bun run build

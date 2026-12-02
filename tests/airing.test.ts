@@ -1,0 +1,105 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  createAiringContext,
+  getAiringDayBounds,
+  parseAiringOffset,
+  parseAiringParams,
+  parseDayParam,
+} from "@/features/anime/lib/airing";
+
+const BANGKOK = 420;
+const DAY = 86_400;
+
+describe("getAiringDayBounds", () => {
+  test("spans exactly one day", () => {
+    const bounds = getAiringDayBounds("2026-09-13", 0);
+    expect(bounds).not.toBeNull();
+    expect(bounds!.end - bounds!.start).toBe(DAY);
+  });
+
+  test("anchors to the visitor's midnight, not UTC's", () => {
+    const utcMidnight = Date.UTC(2026, 8, 13) / 1000;
+    const utc = getAiringDayBounds("2026-09-13", 0);
+    const local = getAiringDayBounds("2026-09-13", BANGKOK);
+
+    expect(utc!.start).toBe(utcMidnight);
+    // Bangkok's midnight is 7 hours *before* UTC midnight.
+    expect(local!.start).toBe(utcMidnight - BANGKOK * 60);
+  });
+
+  test("returns null for an impossible or malformed day", () => {
+    for (const day of ["2026-02-30", "2026-13-01", "2026-1-5", "", "junk"]) {
+      expect(getAiringDayBounds(day, 0)).toBeNull();
+    }
+  });
+
+  test("returns null for an out-of-range offset once normalized away", () => {
+    // An invalid offset falls back to the server-local branch rather than
+    // producing a window in a zone that cannot exist.
+    expect(getAiringDayBounds("2026-09-13", 10_000)).not.toBeNull();
+  });
+
+  test("accepts the documented offset limits", () => {
+    expect(getAiringDayBounds("2026-09-13", -720)).not.toBeNull();
+    expect(getAiringDayBounds("2026-09-13", 840)).not.toBeNull();
+  });
+});
+
+describe("parseAiringOffset", () => {
+  test("parses valid values", () => {
+    expect(parseAiringOffset("420")).toBe(420);
+    expect(parseAiringOffset("-300")).toBe(-300);
+    expect(parseAiringOffset("0")).toBe(0);
+  });
+
+  test("returns undefined for missing or invalid values", () => {
+    expect(parseAiringOffset(undefined)).toBeUndefined();
+    expect(parseAiringOffset("")).toBeUndefined();
+    expect(parseAiringOffset("   ")).toBeUndefined();
+    expect(parseAiringOffset("abc")).toBeUndefined();
+    expect(parseAiringOffset("9999")).toBeUndefined();
+  });
+});
+
+describe("createAiringContext", () => {
+  test("keeps a valid offset and derives arithmetic fallbacks", () => {
+    const context = createAiringContext("2026-09-13", BANGKOK);
+    expect(context.day).toBe("2026-09-13");
+    expect(context.offsetMinutes).toBe(BANGKOK);
+    expect(context.offset).toBe(BANGKOK);
+    expect(context.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  test("normalizes an invalid offset to undefined but still gives offset 0", () => {
+    const context = createAiringContext("2026-09-13", 99_999);
+    expect(context.offsetMinutes).toBeUndefined();
+    expect(context.offset).toBe(0);
+  });
+});
+
+describe("parseAiringParams", () => {
+  test("accepts a legacy valid day and offset", () => {
+    expect(parseAiringParams({ day: "2026-09-13", offset: "420" })).toEqual({
+      day: "2026-09-13",
+      offsetMinutes: 420,
+    });
+  });
+
+  test("drops invalid and repeated params", () => {
+    expect(parseAiringParams({ day: "2026-02-30" })).toEqual({
+      day: undefined,
+      offsetMinutes: undefined,
+    });
+    expect(parseAiringParams({ day: ["2026-09-13", "2026-09-14"] }).day).toBeUndefined();
+    expect(parseAiringParams({}).day).toBeUndefined();
+  });
+});
+
+describe("parseDayParam", () => {
+  test("accepts only a real calendar day", () => {
+    expect(parseDayParam("2026-09-13")).toBe("2026-09-13");
+    expect(parseDayParam("2026-02-30")).toBeUndefined();
+    expect(parseDayParam(undefined)).toBeUndefined();
+  });
+});

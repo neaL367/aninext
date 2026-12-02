@@ -149,7 +149,7 @@ export function AnimeHero({ media }: { media: Media }) {
               {media.trailer?.id && media.trailer.site === "youtube" && (
                 <a
                   href="#trailer"
-                  className="inline-flex min-h-9 items-center gap-2 font-mono text-[0.8125rem] uppercase tracking-[0.14em] text-white transition-colors hover:text-signal focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal"
+                  className="inline-flex min-h-9 items-center gap-2 font-mono text-[0.8125rem] uppercase tracking-[0.14em] text-white transition-colors hover:text-signal focus-ring-wide"
                 >
                   <PlayIcon className="size-3 fill-current" /> Trailer
                 </a>

@@ -1,12 +1,7 @@
 import { io } from "next/cache";
 
 import { SourceErrorPanel } from "@/components/ui/source-error";
-import {
-  getGenres,
-  getHomeBucket,
-  getHomeFeed,
-  type HomeFeed,
-} from "@/features/anime/anime-queries";
+import { GENRES, getHomeBucket, getHomeFeed, type HomeFeed } from "@/features/anime/anime-queries";
 import { FILTER_ADULT_GENRES } from "@/features/anime/lib/filter-constants";
 import { safeRead } from "@/features/anime/lib/safe-read";
 
@@ -94,7 +89,7 @@ export async function HomeUpcoming() {
 
 export async function HomeGenres() {
   await io();
-  const genres = (await getGenres()).filter(
+  const genres = GENRES.filter(
     (genre) => !FILTER_ADULT_GENRES.some((adultGenre) => adultGenre === genre),
   );
   return <GenreIndex genres={genres} />;

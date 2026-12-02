@@ -1,0 +1,66 @@
+"use client";
+
+import { useEffect, useEffectEvent, useRef } from "react";
+
+import { Spinner } from "@/components/ui/spinner";
+
+/**
+ * The load-more trigger at the end of the grid.
+ *
+ * Observing a sentinel instead of the scroll position is what makes this cheap:
+ * one IntersectionObserver, re-subscribed only when loading or the error state
+ * changes. An Effect Event reads the latest callback without making it a
+ * subscription dependency (writing a ref during render is not allowed).
+ */
+export function InfiniteScrollSentinel({
+  onLoadMore,
+  onRetry,
+  isLoading,
+  error,
+}: {
+  onLoadMore: () => void;
+  onRetry: () => void;
+  isLoading: boolean;
+  error: unknown;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const loadMore = useEffectEvent(() => onLoadMore());
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || isLoading || error) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) loadMore();
+      },
+      { rootMargin: "600px" },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [error, isLoading]);
+
+  return (
+    <div
+      ref={ref}
+      className="flex items-center justify-center border-t border-border-soft py-8"
+      aria-label="Load more anime"
+    >
+      {error ? (
+        <div className="flex items-center gap-3" role="alert">
+          <span className="text-sm text-muted-foreground">Couldn&apos;t load more anime.</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="cursor-pointer font-mono text-[0.8125rem] font-semibold uppercase tracking-[0.1em] text-signal hover:text-foreground focus-ring"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        isLoading && <Spinner className="size-5" />
+      )}
+    </div>
+  );
+}

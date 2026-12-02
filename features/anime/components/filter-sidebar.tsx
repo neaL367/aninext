@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDownIcon } from "lucide-react";
-import { memo, use, useCallback, useId, useMemo, useState } from "react";
+import { memo, useCallback, useId, useMemo, useState } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -53,11 +53,11 @@ const SEASON_OPTIONS = [{ value: "", label: "Any" }, ...FILTER_SEASONS];
 const COUNTRY_OPTIONS = [{ value: "", label: "Any" }, ...FILTER_COUNTRIES];
 
 export function FilterSidebar({
-  genresPromise,
+  genres,
   mobile = false,
   collection,
 }: {
-  genresPromise: Promise<string[]>;
+  genres: readonly string[];
   mobile?: boolean;
   collection: AnimeCollection;
 }) {
@@ -67,7 +67,7 @@ export function FilterSidebar({
 
   return (
     <FilterSidebarContent
-      genresPromise={genresPromise}
+      genres={genres}
       mobile={mobile}
       collection={collection}
       state={state}
@@ -77,20 +77,19 @@ export function FilterSidebar({
 }
 
 export function FilterSidebarContent({
-  genresPromise,
+  genres,
   mobile = false,
   collection,
   state,
   actions,
 }: {
-  genresPromise: Promise<string[]>;
+  genres: readonly string[];
   mobile?: boolean;
   collection: AnimeCollection;
   state: ReturnType<typeof useFilterState>;
   actions: ReturnType<typeof useFilterActions>;
 }) {
   "use memo";
-  const allGenres = use(genresPromise);
   const { state: filterState, facetCount } = state;
   const { updateFilter, clearAll, isPending } = actions;
   const [adultOpen, setAdultOpen] = useState(false);
@@ -99,15 +98,15 @@ export function FilterSidebarContent({
     [updateFilter],
   );
 
-  const genres = useMemo(
+  // The adult toggle reveals two genres that are hidden by default; the list
+  // itself is a constant now, so this is the only filtering here.
+  const genreOptions = useMemo(
     () =>
       (filterState.isAdult
-        ? allGenres
-        : allGenres.filter(
-            (genre) => !FILTER_ADULT_GENRES.some((adultGenre) => adultGenre === genre),
-          )
+        ? genres
+        : genres.filter((genre) => !FILTER_ADULT_GENRES.some((adultGenre) => adultGenre === genre))
       ).map((value) => ({ value, label: value })),
-    [allGenres, filterState.isAdult],
+    [genres, filterState.isAdult],
   );
   const years = useMemo(
     () => [
@@ -128,7 +127,7 @@ export function FilterSidebarContent({
     {
       key: "genre",
       label: "Genre",
-      options: genres,
+      options: genreOptions,
       selected: filterState.genre,
       defaultOpen: true,
       scroll: true,
@@ -305,7 +304,7 @@ function FilterSection({
         // points at nothing.
         aria-controls={open ? contentId : undefined}
         onClick={() => setToggled(!open)}
-        className="flex min-h-8 w-full items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+        className="flex min-h-8 w-full items-center gap-2 text-left focus-ring"
       >
         <ChevronDownIcon
           className={cn(
@@ -334,7 +333,7 @@ export function FilterSidebarSkeleton() {
     <aside className="hidden w-full flex-col gap-2 lg:flex">
       {Array.from({ length: 5 }).map((_, i) => (
         <div key={i} className="border-b border-border-soft py-3">
-          <Skeleton className="h-4 w-20 rounded-[2px]" />
+          <Skeleton className="h-4 w-20" />
         </div>
       ))}
     </aside>
