@@ -2,7 +2,7 @@
 
 # AniNext
 
-An anime discovery and airing platform on [Next.js 16.4](https://nextjs.org/blog/next-16-3-instant-navigations) — a fast, cinematic live TV guide over the [AniList GraphQL API](https://docs.anilist.co/).
+An anime discovery and airing platform on [Next.js 16.5](https://nextjs.org/blog/next-16-5) — a fast, cinematic live TV guide over the [AniList GraphQL API](https://docs.anilist.co/).
 
 [**Live demo →**](https://ani-next.vercel.app)
 
@@ -12,7 +12,7 @@ An anime discovery and airing platform on [Next.js 16.4](https://nextjs.org/blog
 
 ## Features
 
-- **[Cache Components](https://preview.nextjs.org/docs/app/api-reference/config/next-config-js/cacheComponents)** — every server read is marked `'use cache'` with a named `cacheTag` and a `cacheLife` profile (`trending` / `home` / `static` / `airing` / `max`), so repeated visits come from cache until a profile expires. The site is read-only, so expiry is the only invalidation path.
+- **[Cache Components](https://preview.nextjs.org/docs/app/api-reference/config/next-config-js/cacheComponents)** — every server read is marked `"use cache: remote"` with a named `cacheTag` and a `cacheLife` profile (`trending` / `home` / `static` / `airing` / `detail` / `max`), so repeated visits come from cache until a profile expires. The site is read-only, so expiry is the only invalidation path. Next 16.5 also carries those remote-cache entries across deployments when the cached function and its dependencies are unchanged, so a deploy doesn't re-hit AniList's 30 req/min ceiling.
 - **[Partial Prefetching](https://nextjs.org/docs/app/guides/adopting-partial-prefetching)** — Next.js prefetches one shared shell per route template, so a grid of 40 anime cards costs a single shell prefetch and every navigation commits instantly.
 - **[Hover-triggered prefetch](https://nextjs.org/docs/app/guides/prefetching#hover-triggered-prefetch)** — `HoverPrefetchLink` defers a link's deep prefetch until pointer, focus, or touch intent, so the six collection tabs and "See all" links stay cheap instead of prefetching every destination on render.
 - **[Server Functions that return rendered RSC](https://nextjs.org/docs/app/getting-started/mutating-data)** — infinite scroll never ships raw JSON: a `'use server'` action renders the next page of cards on the server and hands the client ready-to-append React nodes, keeping `MediaCard`/`MediaGrid` 100% server components.
@@ -34,7 +34,7 @@ Open [http://localhost:3000](http://localhost:3000). The homepage, six browse co
 
 ## Stack
 
-- **[Next.js 16.4](https://nextjs.org/)**: App Router, Cache Components, Server Functions, Instant Navigations
+- **[Next.js 16.5](https://nextjs.org/)**: App Router, Cache Components, Server Functions, Instant Navigations
 - **[React 19](https://react.dev/)** with React Compiler: Suspense, `use()`, View Transitions
 - **[Geist Serif](https://vercel.com/font)** as the single typeface for editorial UI and tabular metadata
 - **[TypeScript](https://www.typescriptlang.org/)** and **[Tailwind CSS v4](https://tailwindcss.com/)**

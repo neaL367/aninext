@@ -1,12 +1,14 @@
 # AniNext — Production Architecture Plan
 
-**Stack**: Next.js 16.4 (stable) — App Router, Cache Components, Instant Navigations · React 19 + Compiler · TypeScript · Tailwind CSS v4 · shadcn/ui · AniList GraphQL API
+**Stack**: Next.js 16.5 (stable) — App Router, Cache Components, Instant Navigations · React 19 + Compiler · TypeScript · Tailwind CSS v4 · shadcn/ui · AniList GraphQL API
 
 **Architecture target**: `next-beats` feature-sliced RSC pattern — pages compose, features own data, route props become plain values at the boundary.
 
+> **Status**: this is the original build plan, kept as design rationale. Where it and the code disagree, the code is authoritative; `README.md` describes the current app and `bun run verify` / `bun run build` are the executable checks. This document was reconciled with the implementation on 2026-12-03.
+
 **Scope**: The full consumer-facing site — homepage, six browse collections, anime detail, airing schedule. **Read-only.** No auth, no user accounts, no favorites, no watchlist, no mutations of any kind. Every Server Function in this document exists to _render a page of results_, never to write data. If personalization is added later, it's a new phase with its own design, not a deferred stub living in this one.
 
-**Conscious MVP deferrals** (see §3.22): multi-genre filtering (`genre_in`), tag-based filtering (`tag`/`tag_in`), and studio filtering (requires the `Studio.media` connection, not a direct `Media` filter arg). Each has a stated migration path.
+**Conscious MVP deferrals** (see §3.22): tag-based filtering (`tag`/`tag_in`) and studio filtering (requires the `Studio.media` connection, not a direct `Media` filter arg). Multi-genre filtering (`genre_in`) was implemented after this plan was written. Each deferred item has a stated migration path.
 
 ---
 
@@ -82,7 +84,8 @@ components/
   client-bootstrap.tsx              # tz_offset cookie writer + scroll reset on navigation
   site-header.tsx  site-footer.tsx  site-mobile-nav.tsx
   offline-banner.tsx
-  ui/                               # primitives still in use, incl. error-panel.tsx, source-error.tsx
+  ui/                               # shared primitives incl. crossfade.tsx, hover-prefetch-link.tsx,
+                                    # browser-only.tsx, local-time.tsx, error-panel.tsx, source-error.tsx
 
 lib/
   anilist.ts                        # GraphQL client: limits, retries, circuit breaker
@@ -101,7 +104,7 @@ lib/
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  cacheComponents: true, // required for 'use cache' / cacheTag / cacheLife and for Instant Navigations
+  cacheComponents: true, // required for "use cache: remote" / cacheTag / cacheLife and for Instant Navigations
   partialPrefetching: true, // shared per-route shell prefetching
   typedRoutes: true, // `Route` is generated from the route tree
   reactCompiler: { compilationMode: "annotation" }, // opt in per component with 'use memo'
@@ -111,7 +114,7 @@ const nextConfig: NextConfig = {
 export default nextConfig;
 ```
 
-Both flags are **opt-in even in stable 16.4** — Next.js has said they'll become defaults in a future major version, but as of this release you still turn them on explicitly. Everything in this document assumes both are on; without them, `'use cache'`/`cacheTag`/`cacheLife` aren't available and prefetching falls back to the pre-16.3 per-link behavior.
+Both flags are **opt-in even in stable 16.5** — Next.js has said they'll become defaults in a future major version, but as of this release you still turn them on explicitly. Everything in this document assumes both are on; without them, `"use cache: remote"`/`cacheTag`/`cacheLife` aren't available and prefetching falls back to the pre-16.3 per-link behavior. The live config also sets `experimental.agentUpgrade`, `useTypeScriptCli`, `useOffline`, `inlineCss: false`, `turbopackRustReactCompiler`, a static CSP and per-route CDN headers; see `next.config.ts`. Since 16.5, `"use cache: remote"` keys are derived from the function and its dependencies instead of the deployment ID, so unrelated deploys reuse these AniList entries instead of re-spending the 30 req/min origin budget.
 
 `cacheLife` profiles (named, referenced by string elsewhere):
 
@@ -134,7 +137,7 @@ The `stale` window is doubled relative to the original plan on purpose: the upst
 **Instant Navigations.** With `cacheComponents` on, every route must resolve to one of three states, or the dev server raises an Instant Insights error:
 
 - **Stream** — wrap the dynamic part in `<Suspense>`; the user gets a shell instantly, content streams in.
-- **Cache** — mark the read `'use cache'` with a `cacheTag`/`cacheLife`; the user gets a previously-cached UI instantly.
+- **Cache** — mark the read `"use cache: remote"` with a `cacheTag`/`cacheLife`; the user gets a previously-cached UI instantly.
 - **Block** — explicitly opt out with `export const instant = false` on a route that should wait for the full server response before navigating (e.g., a page where a stale/loading shell would be actively misleading). Exactly one route uses it: `/airing`, which holds no content of its own and always redirects to `/airing/<day>`, so there is no shell worth streaming. Everything else is streamed or cached, which is the point of §2–§5.
 
 **Partial Prefetching, precisely.** Next.js prefetches one reusable shell **per route template**, not per link. A grid of 40 `MediaCard`s linking to `/anime/[id]` triggers exactly one shell prefetch for that template, cached client-side and reused across every card — not 40 separate requests. This means the default (`prefetch="auto"`, i.e. no `prefetch` prop) is already cheap on `MediaCard`; see §3.10 for what `HoverPrefetchLink` actually buys on top of that baseline.
@@ -157,24 +160,38 @@ export function boundary(title: string) {
 **View Transitions.** One primitive, reused everywhere instead of ad hoc CSS:
 
 ```tsx
-// components/crossfade.tsx
+// components/ui/crossfade.tsx
 import { ViewTransition } from "react";
 
-export function Crossfade({ children }: { children: React.ReactNode }) {
+export function PageTransition({ children }: { children: React.ReactNode }) {
   return (
-    <ViewTransition enter="auto" default="none">
+    <ViewTransition enter="page-fade-in" exit="page-fade-out" default="none">
+      {children}
+    </ViewTransition>
+  );
+}
+
+export function Crossfade({
+  children,
+  name = "content-swap",
+}: {
+  children: React.ReactNode;
+  name?: string;
+}) {
+  return (
+    <ViewTransition name={name} share="auto" enter="auto" default="none">
       {children}
     </ViewTransition>
   );
 }
 ```
 
-`enter="auto" default="none"` scopes the animation to Suspense-reveal only, so it doesn't fire during unrelated transitions (e.g., a sibling boundary resolving).
+`PageTransition` wraps page content for the subtle navigation fade; `Crossfade` pairs with a changing `key` (e.g. the selected airing day) so old and new content swap in place. `default="none"` keeps either animation from firing during unrelated transitions.
 
 **Deep prefetch on hover.**
 
 ```tsx
-// components/hover-prefetch-link.tsx
+// components/ui/hover-prefetch-link.tsx
 "use client";
 import Link from "next/link";
 import { useState, type ComponentProps } from "react";
@@ -241,63 +258,76 @@ Trending leads because it's the most volatile, highest-engagement signal — it'
 HomePage (server)
 ├── HeroCarousel (client — drag, arrow keys, autoplay)
 ├── HomeTrending / HomeSeason / HomeTonight / HomeRanking / HomeUpcoming
-│   (server, async, each its own Suspense boundary; see home-featured.tsx)
+│   (server, async, each its own Suspense boundary; all read ONE cached feed)
 │   └── MediaCard × N (server)
 └── HomeGenres (server — reads the GENRES constant, not a query)
 ```
 
 ### 2.5 Server / Client Boundary
 
-Entirely server. The only interactivity on this page is `<Link>` navigation, which needs no client component.
+Sections are server components; the only client island is `HeroCarousel` (drag, arrow keys, autoplay). All other interactivity is `<Link>` navigation, which needs no client component.
 
 ### 2.6 AniList Query Plan
 
-Each row is its own cached query, sharing the exact same variables and `cacheTag`/`cacheLife` the corresponding `/anime/*` route uses (see §3.7) — the homepage doesn't duplicate query logic, it calls `getBrowseCollection('trending', {}, 1)` etc. with `perPage: 10` instead of the full grid page size:
+All six feed sections share **one** cached AniList request per hourly bucket: `getHomeFeed(getHomeBucket())` runs a single `HomeFeed` query in `anime-queries.ts` with aliased `Page` selections (`trending`, `popular`, `upcoming`, `alltimepopular`, `top100`, `airing`), then each section slices the entries it needs. Four separate calls used to cost four paced round trips on a cold render. `getHomeBucket()` rounds `Date.now()` down to the hour so the argument is also the cache key's revalidate window — a 5-minute bucket created a fresh entry nobody reused, and a new origin call every time.
 
 ```graphql
-query HomeSection(
-  $sort: [MediaSort]
-  $season: MediaSeason
-  $seasonYear: Int
-  $status: MediaStatus
-) {
-  Page(page: 1, perPage: 10) {
+query HomeFeed($season: MediaSeason, $seasonYear: Int, $airingStart: Int, $airingEnd: Int) {
+  trending: Page(page: 1, perPage: 14) {
+    media(type: ANIME, sort: [TRENDING_DESC], isAdult: false) {
+      ...MEDIA_CARD_FIELDS
+    }
+  }
+  popular: Page(page: 1, perPage: 5) {
     media(
       type: ANIME
-      sort: $sort
+      sort: [POPULARITY_DESC]
       season: $season
       seasonYear: $seasonYear
-      status: $status
       isAdult: false
     ) {
-      id
-      title {
-        romaji
-        english
-        userPreferred
+      ...MEDIA_CARD_FIELDS
+    }
+  }
+  upcoming: Page(page: 1, perPage: 7) {
+    media(type: ANIME, status: NOT_YET_RELEASED, sort: [POPULARITY_DESC], isAdult: false) {
+      ...MEDIA_CARD_FIELDS
+    }
+  }
+  alltimepopular: Page(page: 1, perPage: 7) {
+    media(type: ANIME, sort: [POPULARITY_DESC], isAdult: false) {
+      ...MEDIA_CARD_FIELDS
+    }
+  }
+  top100: Page(page: 1, perPage: 10) {
+    media(type: ANIME, sort: [SCORE_DESC], isAdult: false) {
+      ...MEDIA_CARD_FIELDS
+    }
+  }
+  airing: Page(perPage: 12) {
+    airingSchedules(airingAt_greater: $airingStart, airingAt_lesser: $airingEnd, sort: [TIME]) {
+      episode
+      airingAt
+      media {
+        ...AIRING_MEDIA_FIELDS
+        externalLinks {
+          url
+          site
+          type
+          icon
+          color
+        }
       }
-      coverImage {
-        extraLarge
-        large
-      }
-      bannerImage
-      averageScore
-      popularity
-      format
-      episodes
-      status
-      seasonYear
-      genres
     }
   }
 }
 ```
 
-`HomeGenres` does not query at all: AniList's genre list is a closed set of nineteen values, so `GENRES` in `anime-queries.ts` is a plain constant. Serving it from there removes an origin call from every cold homepage and browse render.
+`MEDIA_CARD_FIELDS` and `AIRING_MEDIA_FIELDS` are the shared TS string fragments in `anime-queries.ts`. `HomeGenres` does not query at all: AniList's genre list is a closed set of nineteen values, so `GENRES` in `anime-queries.ts` is a plain constant. Serving it from there removes an origin call from every cold homepage and browse render.
 
 ### 2.7 Cache Architecture
 
-Reuses the collection-scoped tags from §3.9 (`anime:browse:trending:{}`, etc.) plus `anime:genres`. No homepage-specific tags — a trending refresh should invalidate both the homepage row and the `/anime/trending` page identically, and sharing the tag is what guarantees that.
+The batched feed is tagged `anime:home:feed` (plus global `anime`) with the `home` profile. The homepage no longer shares collection-scoped browse tags: one request serves all sections, so one homepage-specific tag is the correct invalidation unit. `cacheLife("home")` revalidates hourly and `getHomeBucket()` rounds to that hour so the cache key does not churn between revalidations.
 
 ### 2.8 Prefetch Architecture
 
@@ -395,7 +425,7 @@ export default function AnimeIndexPage() {
 
 | Param     | Type               | AniList arg                | Notes                                                                                                                                                         |
 | --------- | ------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `genre`   | string             | `genre`                    | Single genre (radio-style UI). Multi-select (`genre_in`) deferred — §3.22.                                                                                    |
+| `genre`   | string, repeatable | `genre_in: [String]`       | Multi-select checkboxes; repeated `?genre=` values collect into one array (§3.22).                                                                            |
 | `format`  | string, repeatable | `format_in: [MediaFormat]` | UI is checkboxes, so this maps to the **list** arg, not singular `format` — multiple `?format=` values collect into one `format_in` array.                    |
 | `status`  | string, repeatable | `status_in: [MediaStatus]` | Same reasoning as `format` — checkboxes map to `_in`.                                                                                                         |
 | `year`    | number             | `seasonYear`               | Only meaningful alongside `season` per AniList's own docs ("Requires season argument").                                                                       |
@@ -416,7 +446,7 @@ export default function AnimeIndexPage() {
 - Mobile: filter drawer. Desktop: sticky sidebar.
 - Search is debounced, updates the URL, never a full navigation.
 
-### 3.4 Page Wireframe Hierarchy (shared across all 5 routes)
+### 3.4 Page Wireframe Hierarchy (shared across all 6 routes)
 
 ```text
 [Site Header]
@@ -425,7 +455,7 @@ export default function AnimeIndexPage() {
 ├── <SearchBar />                — Sticky below heading
 ├── [Desktop Layout]
 │   ├── <FilterSidebar />       — Left sidebar (desktop), drawer (mobile)
-│   │   ├── Genre list (radio)
+│   │   ├── Genre checkboxes
 │   │   ├── Format checkboxes
 │   │   ├── Year select / Season select
 │   │   ├── Status checkboxes
@@ -443,44 +473,25 @@ export default function AnimeIndexPage() {
 
 ```tsx
 // app/(browse)/anime/trending/page.tsx
-import { Suspense } from "react";
-import type { Metadata } from "next";
-import { ErrorBoundary } from "@/components/error-boundary";
-import { AnimeResults, AnimeResultsSkeleton } from "@/features/anime/components/anime-results";
-import { CollectionNav } from "@/features/anime/components/collection-nav";
-import { FilterSidebar } from "@/features/anime/components/filter-sidebar";
-import { SearchBar } from "@/features/anime/components/search-bar";
-import { parseFilters } from "@/features/anime/lib/parse-filters";
+import { CollectionPage } from "@/features/anime/components/collection-page";
 import { getCollectionMetadata } from "@/features/anime/lib/collection-config";
 
-export const prefetch = "allow-runtime";
+import type { Metadata } from "next";
 
 export function generateMetadata(): Metadata {
   return getCollectionMetadata("trending");
 }
 
-export default function TrendingPage({ searchParams }: PageProps<"/anime/trending">) {
-  return (
-    <>
-      <CollectionNav active="trending" />
-      <h1>Trending Anime</h1>
-      <SearchBar />
-      <div className="flex gap-8">
-        <FilterSidebar collection="trending" />
-        <ErrorBoundary title="Results failed to load">
-          <Suspense fallback={<AnimeResultsSkeleton count={20} />}>
-            {searchParams.then((sp) => (
-              <AnimeResults collection="trending" filters={parseFilters(sp)} />
-            ))}
-          </Suspense>
-        </ErrorBoundary>
-      </div>
-    </>
-  );
+export default function TrendingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  return <CollectionPage collection="trending" searchParams={searchParams} />;
 }
 ```
 
-All six route files are this same ~25 lines with only the `collection` string and `generateMetadata` call changing. `CollectionNav`, `SearchBar`, and `FilterSidebar` take **no `searchParams` prop at all** — see §3.6 for why, and how they read the URL themselves. `AnimeResults` is the only component that needs parsed filters, and it gets them already-parsed at the page boundary — never the raw `searchParams` promise.
+All six route files are this ~15-line shell with only the `collection` string and `generateMetadata` call changing. `CollectionPage` owns the shared page composition (`CollectionNav`, `SearchBar`, `FilterSidebar`, `Suspense` + `ErrorBoundary` + results). No route exports `prefetch`: Next 16.5's Partial Prefetching already gives each route template a shared shell, and `HoverPrefetchLink` escalates only on intent (§3.10). `CollectionNav`, `SearchBar`, and `FilterSidebar` take **no `searchParams` prop at all** — see §3.6 for why, and how they read the URL themselves. `AnimeResults` is the only component that needs parsed filters, and it gets them already-parsed at the page boundary — never the raw `searchParams` promise.
 
 ### 3.6 Server / Client Boundary
 
@@ -511,7 +522,7 @@ query BrowseCollection(
   $status: MediaStatus
   $statusIn: [MediaStatus]
   $formatIn: [MediaFormat]
-  $genre: String
+  $genreIn: [String]
   $country: CountryCode
   $search: String
   $isAdult: Boolean
@@ -529,7 +540,7 @@ query BrowseCollection(
       status: $status
       status_in: $statusIn
       format_in: $formatIn
-      genre: $genre
+      genre_in: $genreIn
       countryOfOrigin: $country
       search: $search
       isAdult: $isAdult
@@ -627,7 +638,7 @@ export async function renderBrowsePage(
 // features/anime/components/browse-paginator.tsx
 "use client";
 import { Suspense, use, useState, useTransition, type ReactNode } from "react";
-import { Crossfade } from "@/components/crossfade";
+import { Crossfade } from "@/components/ui/crossfade";
 import type { BrowsePage } from "./browse-page-action";
 
 export function BrowsePaginator({
@@ -673,7 +684,7 @@ function PageContent({ page }: { page: Promise<BrowsePage> }) {
 
 `InfiniteScrollSentinel` is a small `IntersectionObserver` leaf with a large (~600px) root margin, so `loadMore()` fires before the user actually reaches the bottom — the fetch is usually resolved by the time they arrive. It unmounts itself once the most recent page's `hasMore` is `false`.
 
-**The explicit tradeoff** (same one a page-number `?page=` URL scheme runs into, documented directly in `next16-social-media`'s `Feed` component): putting `page` in the URL and re-rendering pages 1 through N on every "load more" gives a shareable, revalidatable URL but re-fetches everything already loaded. Accumulating pages in client state (what's above) fetches only the new page and feels right for a scroll-heavy grid, but the URL no longer reflects scroll depth, and accumulated pages sit outside `cacheLife` revalidation until the next hard navigation. **This is the right tradeoff for a browse grid** — filters and search still live in the URL and are fully shareable/bookmarkable (§3.2); only "how far you've scrolled into this result set" is client-only, which is exactly the part nobody expects a URL to capture. `AnimeResults` (page 1) seeds `BrowsePaginator`'s `initialPage` with a promise that resolves from the already-cached server render, so the very first screenful is still real SSR + `'use cache'`, not client-fetched.
+**The explicit tradeoff** (same one a page-number `?page=` URL scheme runs into, documented directly in `next16-social-media`'s `Feed` component): putting `page` in the URL and re-rendering pages 1 through N on every "load more" gives a shareable, revalidatable URL but re-fetches everything already loaded. Accumulating pages in client state (what's above) fetches only the new page and feels right for a scroll-heavy grid, but the URL no longer reflects scroll depth, and accumulated pages sit outside `cacheLife` revalidation until the next hard navigation. **This is the right tradeoff for a browse grid** — filters and search still live in the URL and are fully shareable/bookmarkable (§3.2); only "how far you've scrolled into this result set" is client-only, which is exactly the part nobody expects a URL to capture. `AnimeResults` (page 1) seeds `BrowsePaginator`'s `initialPage` with a promise that resolves from the already-cached server render, so the very first screenful is still real SSR + `"use cache: remote"`, not client-fetched.
 
 `top100` caps itself at 100 loaded items (`page * 25 <= 100` in the action above) and the sentinel disables past that point, replaced by an end-of-results message.
 
@@ -694,9 +705,9 @@ function PageContent({ page }: { page: Promise<BrowsePage> }) {
 
 ### 3.10 Prefetch Architecture
 
-- `CollectionNav`'s six tab links: `HoverPrefetchLink` — these are exactly the "sidebar with twenty chat links" case from Next.js's own Partial Prefetching writeup, except with six links instead of twenty. Default `prefetch="auto"` already gives each of the five route templates a shared shell; `HoverPrefetchLink` upgrades to `prefetch={true}` on hover/focus/touch-intent, which pulls in the `'use cache'`-marked collection data itself (not just the shell) for whichever tab the user is actually about to click.
+- `CollectionNav`'s six tab links: `HoverPrefetchLink` — these are exactly the "sidebar with twenty chat links" case from Next.js's own Partial Prefetching writeup, except with six links instead of twenty. Default `prefetch="auto"` already gives each of the five route templates a shared shell; `HoverPrefetchLink` upgrades to `prefetch={true}` on hover/focus/touch-intent, which pulls in the `"use cache: remote"`-marked collection data itself (not just the shell) for whichever tab the user is actually about to click.
 - `MediaCard` links to `/anime/[id]`: plain `<Link>`, default `prefetch="auto"`. Because Partial Prefetching shares one shell per route template, a 40-card grid doesn't multiply into 40 prefetch requests — it's already just the one `/anime/[id]` shell, prefetched once. There's no need to gate this behind hover the way the previous draft did; that concern was solving a problem 16.3 already solves for you.
-- Collection routes export `prefetch = 'allow-runtime'` (§3.5) so a hovered `CollectionNav` link can prefetch the _specific filtered/unfiltered result set_ the user is about to land on, not just the shell. Per Next.js's own docs, this trades some extra server load for that deeper prefetch — acceptable here since it's scoped to six nav links, not the whole grid.
+- No route exports `prefetch = 'allow-runtime'` any more. Partial Prefetching already shares one shell per route template; `HoverPrefetchLink` escalates a link to `prefetch={true}` only on pointer/focus/touch intent, which is the scoped version of the same "deeper prefetch on click intent" idea without a route-wide config.
 - Filter/search changes trigger `router.replace`, not a prefetch — they're not "about to navigate," they're already navigating.
 
 ### 3.11–3.12 Streaming & Suspense
@@ -780,7 +791,7 @@ export function getCollectionMetadata(collection: AnimeCollection): Metadata {
 ### 3.20 Performance Checklist
 
 - [ ] Filter sidebar: zero blocking fetch, purely client-rendered from the URL
-- [ ] Genre list: `'use cache'`, `anime:genres`, `static` profile
+- [x] Genre list: a plain `GENRES` constant in `anime-queries.ts` — no query, no cache entry, no origin call
 - [ ] Collection switch: full navigation → new cache entry with the correct `cacheLife` for that collection
 - [ ] Images: responsive `sizes`, `loading="lazy"` below the fold
 - [ ] Virtualization considered, rejected — grid + lazy images is sufficient at this scale
@@ -793,7 +804,7 @@ export function getCollectionMetadata(collection: AnimeCollection): Metadata {
 
 ### 3.22 Future Extensibility
 
-- **Multi-genre**: swap `genre` → `genre_in: [String]` once the sidebar goes from radio to checkboxes for genre.
+- **Multi-genre** (done): `?genre=` is repeatable, parsed into `AnimeFilters.genre: string[]`, and sent as `genre_in: [String]`; the sidebar uses checkboxes.
 - **Tag filters**: add `tag` / `tag_in` (AniList media tags, distinct from genres) — same shape as format/status.
 - **Studio filter**: implement the `Studio.media` branch sketched in §3.7. Two blockers, both open: resolving a studio _name_ to the right `Studio` node needs its own type-ahead (AniList's `Studio(search: ...)` returns a best-effort match, not a guaranteed unique result), and `Studio.media` is a bare `MediaConnection` supporting only `sort`/`page`/`perPage` — it cannot combine with the genre/format/status/country/search filters (see §3.7's "picks the root field at request time" note). Until both are resolved the `studio` param is deliberately **not parsed** in `parse-filters.ts` and not part of `AnimeFilters` — an incoming `?studio=` is ignored server-side, and `buildFilterHash` never sees it (no phantom cache entries). Migration checklist when built: add `studio` back to `parseFilters`/`AnimeFilters`/`buildFilterHash`, implement the `Studio.media` root branch in `anime-queries.ts` (same `{ items, pageInfo }` return shape), decide the studio-vs-other-filters combination policy, and add a `?studio=` e2e case.
 - **Sort by date**: `START_DATE_DESC` / `END_DATE_DESC` as additional collection variants.
@@ -803,7 +814,7 @@ export function getCollectionMetadata(collection: AnimeCollection): Metadata {
 
 Covered by §1.1.
 
-### 3.24 Architectural Rationale for Next.js 16.4
+### 3.24 Architectural Rationale for Next.js 16.5
 
 Path-based routing is what makes the rest of this section's cache and prefetch story work cleanly: each route gets its own `cacheLife` (§3.9), its own shell (§3.10), and its own Instant Insight compliance (§1.3) independently. Collapsing all six into `/anime?sort=` would force one shared cache profile and one shared shell across data with very different freshness needs — the opposite of what Cache Components is for.
 
@@ -1092,7 +1103,7 @@ Favorite/watchlist toggles, once accounts exist, would be a small `'use client'`
 
 Covered by §1.1.
 
-### 4.22 Architectural Rationale for Next.js 16.4
+### 4.22 Architectural Rationale for Next.js 16.5
 
 This page is the clearest case for Stream-over-Block: nothing here should trigger `export const instant = false`. A slightly-stale cached hero streaming in instantly is strictly better UX than making every detail-page navigation wait on seven parallel AniList queries.
 
@@ -1244,7 +1255,7 @@ export async function anilistFetch<T>(
 }
 ```
 
-AniList's public GraphQL endpoint has no API key; the rate limit is 90 requests/minute with burst limiting on top, and a 429 carries `X-RateLimit-Remaining`/`Retry-After`. Because every read in `anime-queries.ts` is `'use cache'`, the number of _actual_ requests this client makes is bounded by cache misses across all users, not by traffic — the 90/min ceiling is realistically only a concern for the first visitor after a `cacheLife` expiry on a popular route, which the `rate_limited`/`outage` classification (§3.15) exists to degrade gracefully from.
+AniList's public GraphQL endpoint has no API key; the rate limit is 90 requests/minute with burst limiting on top, and a 429 carries `X-RateLimit-Remaining`/`Retry-After`. Because every read in `anime-queries.ts` is `"use cache: remote"`, the number of _actual_ requests this client makes is bounded by cache misses across all users, not by traffic — the 90/min ceiling is realistically only a concern for the first visitor after a `cacheLife` expiry on a popular route, which the `rate_limited`/`outage` classification (§3.15) exists to degrade gracefully from.
 
 ### 6.2 Fragment Definitions
 
@@ -1266,7 +1277,7 @@ export const ANIME_CACHE = {
 } as const;
 ```
 
-No `favorites` / `watchlist` / `user-*` entries — there is nothing in this codebase that would ever call `updateTag()` on them, since there are no user mutations in scope at all. There is also no `genres` entry: AniList's genre list is a closed set of nineteen values served from `STATIC_GENRES`, so it never costs an origin call and never needs expiring.
+No `favorites` / `watchlist` / `user-*` entries — there is nothing in this codebase that would ever call `updateTag()` on them, since there are no user mutations in scope at all. There is also no `genres` entry: AniList's genre list is a closed set of nineteen values served from the `GENRES` constant in `anime-queries.ts`, so it never costs an origin call and never needs expiring.
 
 ### 6.4 Type Definitions (`features/anime/types/anime.ts`)
 
@@ -1311,7 +1322,7 @@ export interface Media {
 export type AnimeCollection = "trending" | "popular" | "top100" | "upcoming" | "alltimepopular";
 
 export interface AnimeFilters {
-  genre?: string;
+  genre?: string[];
   format?: string[]; // → format_in
   status?: string[]; // → status_in
   season?: string;
@@ -1332,7 +1343,7 @@ export interface AnimeFilters {
 - [ ] `AnimeResults`/`MediaGrid`/`AnimeHero` etc. own their `*Skeleton` in the same file, defined last
 - [ ] `anime-queries.ts` starts with `import 'server-only'`
 - [ ] There is no `anime-actions.ts` and no `FavoriteButton` anywhere in the tree
-- [ ] Every `getBrowseCollection`/detail-section read is `'use cache'` with global + collection/id-scoped `cacheTag`s and a named `cacheLife`
+- [ ] Every `getBrowseCollection`/detail-section read is `"use cache: remote"` with global + collection/id-scoped `cacheTag`s and a named `cacheLife`
 - [ ] `studio` is intentionally **not** parsed (see §3.22); when the `Studio.media` branch is built it must be exercised by a `?studio=` test case, not silently dropped
 - [ ] `/anime` uses `permanentRedirect`, not `redirect`
 - [ ] `top100`'s sentinel disables itself at 100 loaded items
@@ -1345,14 +1356,14 @@ export interface AnimeFilters {
 
 ## 8. Build Order
 
-1. Scaffold — Next 16.4, `cacheComponents`/`partialPrefetching` flags, Tailwind v4 tokens, shadcn/ui base.
+1. Scaffold — Next 16.4 (now 16.5), `cacheComponents`/`partialPrefetching` flags, Tailwind v4 tokens, shadcn/ui base.
 2. `lib/anilist.ts` + fragments — verify a raw trending query against the live API before wiring the app.
 3. `features/anime/anime-queries.ts` for `trending` only, plus `collection-config.ts` and `anime-cache.ts`.
 4. `/anime/trending` end-to-end: `AnimeResults`/`MediaGrid`/`MediaCard` + skeletons, `permanentRedirect` from `/anime`. Drive CLS to zero here before replicating.
-5. Remaining four collection routes — season/next-season math, `Studio.media` branch stubbed but not wired (deferred per §3.22).
+5. Remaining four collection routes — season/next-season math (studio filtering deliberately not stubbed; see §3.22).
 6. `SearchBar`/`FilterSidebar`/`ActiveFilters`, all reading `useSearchParams()` directly per §3.6.
 7. `BrowsePaginator` + `renderBrowsePage` Server Function + `InfiniteScrollSentinel`, Top100 cap.
-8. `CollectionNav` + `HoverPrefetchLink`, `export const prefetch = 'allow-runtime'` on routes, `Crossfade` wiring.
+8. `CollectionNav` + `HoverPrefetchLink`, route-template shell prefetching, `Crossfade`/`PageTransition` wiring.
 9. Homepage (§2), reusing every browse component.
 10. Detail page (§4) — query splitting, per-section Suspense.
 11. Airing page (§5).
