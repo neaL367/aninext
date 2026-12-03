@@ -13,7 +13,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.4
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -24,5 +24,12 @@ jobs:
       - name: Verify
         run: bun run verify
 
+      # Capture stderr as well: Cache Components can print prerender errors and
+      # still exit 0, so the log itself has to be checked below.
       - name: Build
-        run: bun run build
+        run: |
+          set -o pipefail
+          bun run build 2>&1 | tee build.log
+
+      - name: Verify build output
+        run: bun run verify:build

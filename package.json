@@ -11,8 +11,11 @@
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit",
     "check:layers": "bun scripts/check-layers.ts",
+    "check:build-log": "bun scripts/check-build-log.ts",
+    "check:build-shell": "bun scripts/check-build-shell.ts",
     "test": "bun test",
-    "verify": "bun run typecheck && bun run lint && bun run check:layers && bun run test && bun run format:check"
+    "verify": "bun run typecheck && bun run lint && bun run check:layers && bun run test && bun run format:check",
+    "verify:build": "bun run check:build-log build.log && bun run check:build-shell"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
@@ -23,7 +26,7 @@
     "cmdk": "^1.1.1",
     "geist": "^1.9.0",
     "lucide-react": "^1.28.0",
-    "next": "16.4.6",
+    "next": "16.5.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tailwind-merge": "^3.6.0",
@@ -43,7 +46,7 @@
     "tailwindcss": "^4",
     "typescript": "^7"
   },
-  "packageManager": "bun@1.3.14",
+  "packageManager": "bun@1.4.4",
   "ignoreScripts": [
     "sharp",
     "unrs-resolver"
