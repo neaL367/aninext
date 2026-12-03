@@ -3,6 +3,8 @@
 import { SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense, use } from "react";
+import { browser } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
@@ -14,8 +16,27 @@ const navItems: Array<{ href: Route; label: string; prefetch?: boolean }> = [
   { href: "/airing", label: "Airing", prefetch: false },
 ];
 
+/**
+ * The active-link state reads the pathname, which is unknown while Next builds
+ * the static shell of a route whose dynamic params are not yet resolved. The
+ * Suspense boundary lives *inside* this Client Component (not only in the root
+ * layout) so the client-side prerender sees the fallback instead of reporting
+ * the hook as a blocking, unwrapped URL read.
+ */
 export function SiteHeader() {
+  return (
+    <Suspense fallback={<SiteHeaderFallback />}>
+      <SiteHeaderContent />
+    </Suspense>
+  );
+}
+
+function SiteHeaderContent() {
   "use memo";
+  // Active-link state is browser-only. `browser()` keeps this subtree out of
+  // the prerender entirely, so `usePathname()` is never called while a dynamic
+  // route's params are still unknown.
+  use(browser("Active navigation depends on the browser's current route."));
   const pathname = usePathname();
 
   const isActive = (href: Route) => {

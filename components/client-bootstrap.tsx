@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { Suspense, use, useEffect, useRef } from "react";
+import { browser } from "react-dom";
 
 const TZ_COOKIE = "tz_offset";
 const TZ_COOKIE_MAX_AGE_SECONDS = 31_536_000; // one year
@@ -24,6 +25,17 @@ const TZ_COOKIE_MAX_AGE_SECONDS = 31_536_000; // one year
  * ScrollToTop — two client components for two effects that both render null.
  */
 export function ClientBootstrap() {
+  return (
+    <Suspense fallback={null}>
+      <ClientBootstrapContent />
+    </Suspense>
+  );
+}
+
+function ClientBootstrapContent() {
+  // Every job this component does is browser-only; `browser()` keeps the
+  // pathname read (and the cookie/scroll effects) out of the prerender.
+  use(browser("Bootstrap runs in the browser."));
   const pathname = usePathname();
 
   useEffect(() => {

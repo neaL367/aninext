@@ -3,6 +3,8 @@
 import { CalendarDaysIcon, CompassIcon, HouseIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense, use } from "react";
+import { browser } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
@@ -15,7 +17,16 @@ const items: Array<{ href: Route; label: string; icon: typeof CompassIcon; prefe
 ];
 
 export function SiteMobileNav() {
+  return (
+    <Suspense fallback={null}>
+      <SiteMobileNavContent />
+    </Suspense>
+  );
+}
+
+function SiteMobileNavContent() {
   "use memo";
+  use(browser("Active navigation depends on the browser's current route."));
   const pathname = usePathname();
 
   const isActive = (href: Route) => {

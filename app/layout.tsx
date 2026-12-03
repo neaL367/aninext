@@ -1,4 +1,3 @@
-import { Analytics } from "@vercel/analytics/next";
 import { BotIdClient } from "botid/client";
 import { GeistSerif } from "geist/font/serif/variable";
 import { Suspense } from "react";
@@ -9,6 +8,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader, SiteHeaderFallback } from "@/components/site-header";
 import { SiteMobileNav } from "@/components/site-mobile-nav";
 import { ScrollToTopButton } from "@/components/ui/scroll-to-top-button";
+import { SiteAnalytics } from "@/components/ui/site-analytics";
 import { SearchCommand } from "@/features/anime/components/search-command";
 import { SITE_URL } from "@/lib/site";
 
@@ -88,7 +88,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </Suspense>
         </div>
         <OfflineBanner />
-        <Analytics />
+        <SiteAnalytics />
       </body>
     </html>
   );

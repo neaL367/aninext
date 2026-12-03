@@ -3,6 +3,8 @@
 import { ArrowUpIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useCallback, useState } from "react";
+import { Suspense, use } from "react";
+import { browser } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -15,6 +17,15 @@ const BROWSE_RE = /^\/anime\/(trending|popular|top100|upcoming|alltimepopular|se
 
 /** Floating button that appears after scrolling down, jumping back to top. */
 export function ScrollToTopButton() {
+  return (
+    <Suspense fallback={null}>
+      <ScrollToTopButtonContent />
+    </Suspense>
+  );
+}
+
+function ScrollToTopButtonContent() {
+  use(browser("Button visibility depends on the browser's current route."));
   const pathname = usePathname();
   const [visible, setVisible] = useState(false);
 
