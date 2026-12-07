@@ -1,4 +1,3 @@
-import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
@@ -40,14 +39,25 @@ const buttonVariants = cva(
   },
 );
 
+/**
+ * A native `<button>`.
+ *
+ * This used to wrap `@base-ui/react/button`, which pulled the Base UI runtime
+ * into every route's first load for nothing a plain button does not already do.
+ * Interactive primitives that genuinely need Base UI (dialog, sheet, switch)
+ * still import it directly. `type` defaults to "button", matching what Base UI
+ * set implicitly, so no button starts submitting a surrounding form.
+ */
 function Button({
   className,
   variant = "default",
   size = "default",
+  type = "button",
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
   return (
-    <ButtonPrimitive
+    <button
+      type={type}
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
