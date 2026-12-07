@@ -530,6 +530,14 @@ export async function getAiringWeekItems(
     page += waveSize;
   }
 
+  // The cap is a deliberate origin-budget tradeoff, but a silently truncated
+  // week undercounts every day rail. Leave a trace when it actually bites.
+  if (hasNextPage) {
+    console.warn(
+      `[airing] week ${start}..${end} hit MAX_AIRING_PAGES (${MAX_AIRING_PAGES}); day counts are truncated`,
+    );
+  }
+
   return allSchedules;
 }
 
