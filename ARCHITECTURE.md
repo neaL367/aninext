@@ -616,10 +616,11 @@ The naive version of this (client fetches JSON, re-renders `MediaCard` on the cl
 // features/anime/components/browse-page-action.tsx
 "use server";
 
-import type { ReactNode } from "react";
-import { MediaGrid } from "@/features/anime/components/media-grid";
 import { getBrowseCollection } from "@/features/anime/anime-queries";
+import { MediaGrid } from "@/features/anime/components/media-grid";
+
 import type { AnimeCollection, AnimeFilters } from "@/features/anime/types/anime";
+import type { ReactNode } from "react";
 
 export type BrowsePage = { node: ReactNode; hasMore: boolean };
 
@@ -638,7 +639,9 @@ export async function renderBrowsePage(
 // features/anime/components/browse-paginator.tsx
 "use client";
 import { Suspense, use, useState, useTransition, type ReactNode } from "react";
+
 import { Crossfade } from "@/components/ui/crossfade";
+
 import type { BrowsePage } from "./browse-page-action";
 
 export function BrowsePaginator({
