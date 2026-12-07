@@ -19,6 +19,11 @@ export async function generateMetadata({
     title: `Airing schedule for ${validDay}`,
     description: `Anime airing on ${validDay}.`,
     alternates: { canonical: `/airing/${validDay}` },
+    openGraph: {
+      title: `Airing schedule for ${validDay}`,
+      description: `Anime airing on ${validDay}.`,
+      type: "website",
+    },
   };
 }
 

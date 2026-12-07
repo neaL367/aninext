@@ -2,8 +2,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { JsonLd } from "@/components/ui/json-ld";
 import { SourceErrorPanel } from "@/components/ui/source-error";
 import { getAnimePageBatch } from "@/features/anime/anime-queries";
+import { animeJsonLd } from "@/features/anime/lib/json-ld";
 import { getMediaTitle } from "@/features/anime/lib/media-helpers";
 import { safeRead } from "@/features/anime/lib/safe-read";
 
@@ -37,6 +39,7 @@ export function AnimeDetail({ batch }: { batch: Awaited<ReturnType<typeof getAni
 
   return (
     <div className="mx-auto w-full max-w-[1760px] px-4 sm:px-7 lg:px-10">
+      <JsonLd data={animeJsonLd(media)} />
       <section className="rule py-10 sm:py-12">
         <SectionHeader title="Watch" />
         <div

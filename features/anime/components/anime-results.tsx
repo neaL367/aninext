@@ -1,3 +1,4 @@
+import { JsonLd } from "@/components/ui/json-ld";
 import { renderBrowsePage } from "@/features/anime/components/browse-page-action";
 import { buildFilterHash } from "@/features/anime/lib/filter-core";
 
@@ -18,18 +19,26 @@ export async function AnimeResults({
   filters: AnimeFilters;
 }) {
   const pageSize = collection === "top100" ? TOP100_PAGE_SIZE : BROWSE_PAGE_SIZE;
-  const firstPagePromise = renderBrowsePage(collection, filters, 1, pageSize);
+  // Resolved here (inside the results Suspense boundary) so the ItemList is
+  // emitted as server HTML. The paginator still consumes the page through
+  // `use()`, just from an already-resolved promise. `jsonLd` is stripped before
+  // the value crosses to the client: it is rendered below, not shipped.
+  const firstPage = await renderBrowsePage(collection, filters, 1, pageSize);
+  const { jsonLd, ...initialPage } = firstPage;
 
   return (
-    <BrowsePaginator
-      key={buildFilterHash(filters)}
-      initialPage={firstPagePromise}
-      collection={collection}
-      filters={filters}
-      pageSize={pageSize}
-      skeleton={<MediaGridSkeleton count={pageSize} />}
-      emptyComponent={getEmptyComponent(collection, filters)}
-    />
+    <>
+      {jsonLd ? <JsonLd data={jsonLd} /> : null}
+      <BrowsePaginator
+        key={buildFilterHash(filters)}
+        initialPage={Promise.resolve(initialPage)}
+        collection={collection}
+        filters={filters}
+        pageSize={pageSize}
+        skeleton={<MediaGridSkeleton count={pageSize} />}
+        emptyComponent={getEmptyComponent(collection, filters)}
+      />
+    </>
   );
 }
 

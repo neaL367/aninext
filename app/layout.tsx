@@ -22,6 +22,9 @@ export const metadata: Metadata = {
   },
   description: "What to watch next. A quiet index of anime worth your evening.",
   metadataBase: new URL(SITE_URL),
+  // The root opengraph-image supplies the card; this just asks X/Twitter for
+  // the large format. Pages that set their own openGraph keep their own images.
+  twitter: { card: "summary_large_image" },
 };
 
 // Server Action posts land on the collection route the action runs from.

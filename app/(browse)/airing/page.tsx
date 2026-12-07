@@ -11,6 +11,11 @@ export const metadata: Metadata = {
   title: "Airing schedule",
   description: "See what anime is airing this week and plan your next watch.",
   alternates: { canonical: "/airing" },
+  openGraph: {
+    title: "Airing schedule",
+    description: "See what anime is airing this week and plan your next watch.",
+    type: "website",
+  },
 };
 
 // Bare /airing holds no content — it always redirects to a clean day path

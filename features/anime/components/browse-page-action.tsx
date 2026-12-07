@@ -6,12 +6,19 @@ import { headers } from "next/headers";
 
 import { getBrowseCollection } from "@/features/anime/anime-queries";
 import { MediaGrid } from "@/features/anime/components/media-grid";
+import { collectionJsonLd } from "@/features/anime/lib/json-ld";
 import { getCurrentSeason } from "@/features/anime/lib/season";
 
 import type { AnimeCollection, AnimeFilters } from "@/features/anime/types/anime";
 import type { ReactNode } from "react";
 
-export type BrowsePage = { node: ReactNode; hasMore: boolean; hasItems: boolean };
+export type BrowsePage = {
+  node: ReactNode;
+  // Only page 1 carries it: the ItemList describes the first screen of results.
+  jsonLd?: Record<string, unknown> | null;
+  hasMore: boolean;
+  hasItems: boolean;
+};
 
 // Protect the only non-GET endpoint the site has. BotID is fail-open on
 // purpose: a missing verdict (local dev, non-Vercel hosting, cached client
@@ -67,6 +74,10 @@ export async function renderBrowsePage(
   return {
     hasMore: pageInfo.hasNextPage && canLoadNextPage,
     hasItems: visibleItems.length > 0,
+    jsonLd:
+      page === 1 && visibleItems.length > 0
+        ? collectionJsonLd(collection, visibleItems, { page, perPage })
+        : null,
     node: (
       <MediaGrid items={visibleItems} rankStart={rankStart} firstPage={page === 1} page={page} />
     ),
