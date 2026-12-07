@@ -169,6 +169,11 @@ function onRateLimitHit(retryAfterSeconds?: number) {
       : 5000;
   const gateMs = Math.min(Math.max(retryAfterMs, 1000), 30_000);
   rateLimitedUntilMs = Math.max(rateLimitedUntilMs, Date.now() + gateMs);
+  // Always logged, not just in dev: a 429 burst is exactly the production signal
+  // that the origin budget is being overspent, and Vercel captures console.warn.
+  console.warn(
+    `[AniList] rate limited: pausing ${Math.round(gateMs / 1000)}s, local limit now ${effectiveLimit}/min`,
+  );
 }
 
 function onUltimateFailure() {
@@ -181,6 +186,9 @@ function onUltimateFailure() {
   if (failureTimestamps.length >= FAILURE_THRESHOLD || isHalfOpen) {
     circuitOpenUntil = now + currentOpenDurationMs;
     noteOriginEvent("circuitOpen");
+    console.error(
+      `[AniList] circuit opened for ${Math.round(currentOpenDurationMs / 1000)}s after repeated failures`,
+    );
     failureTimestamps.length = 0;
     isHalfOpen = false;
     currentOpenDurationMs = Math.min(MAX_OPEN_DURATION_MS, currentOpenDurationMs * 2);
