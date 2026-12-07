@@ -200,6 +200,7 @@ function checkCircuitBreaker() {
 }
 
 async function track<T>(run: () => Promise<T>): Promise<T> {
+  let acquired = false;
   if (activeRequestCount >= MAX_CONCURRENT) {
     await new Promise<void>((resolve, reject) => {
       const wake = () => {
@@ -213,16 +214,24 @@ async function track<T>(run: () => Promise<T>): Promise<T> {
       }, MAX_QUEUE_WAIT_MS);
       requestQueue.push(wake);
     });
+    // A wake() hands its slot over; a timeout never did.
+    acquired = true;
   } else {
     activeRequestCount += 1;
+    acquired = true;
   }
 
   try {
     return await run();
   } finally {
-    const next = requestQueue.shift();
-    if (next) next();
-    else activeRequestCount -= 1;
+    // Only a caller that holds a slot may release one. Releasing on a queue
+    // timeout dropped activeRequestCount below the real in-flight count, so the
+    // next request skipped the queue while MAX_CONCURRENT were still running.
+    if (acquired) {
+      const next = requestQueue.shift();
+      if (next) next();
+      else activeRequestCount -= 1;
+    }
   }
 }
 
@@ -254,7 +263,7 @@ export async function anilistFetch<T>(
     const attempt = async (remaining: number): Promise<T> => {
       await respectLocalBudget();
 
-      let res: Response;
+      let res: Response | null = null;
       let fetchError: unknown = null;
       const attemptTimeoutMs = Math.max(1_000, TOTAL_BUDGET_MS - spentMs);
 
@@ -277,7 +286,6 @@ export async function anilistFetch<T>(
         });
       } catch (error) {
         fetchError = error;
-        res = null as unknown as Response;
       }
 
       if (fetchError != null || !res) {

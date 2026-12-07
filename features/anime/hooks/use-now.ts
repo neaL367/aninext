@@ -7,6 +7,11 @@ let listeners: Array<() => void> = [];
 let intervalId: ReturnType<typeof setInterval> | null = null;
 
 function subscribe(callback: () => void) {
+  // Refresh the shared clock for a late subscriber: `now` is otherwise only
+  // written by the 30s interval, so a component mounting 29s into a tick would
+  // paint a countdown up to 30s stale. Updating before returning also lets
+  // useSyncExternalStore's post-subscribe snapshot check correct that paint.
+  now = Date.now() / 1000;
   listeners = [...listeners, callback];
 
   if (!intervalId) {

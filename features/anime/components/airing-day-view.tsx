@@ -1,3 +1,5 @@
+import { connection } from "next/server";
+
 import { Crossfade } from "@/components/ui/crossfade";
 import { SourceErrorPanel } from "@/components/ui/source-error";
 import { getAiringWeek } from "@/features/anime/anime-queries";
@@ -13,6 +15,10 @@ export async function AiringDayView(props: { day: string; offsetMinutes?: number
   // The only place the clock is read. `getAiringWeek` is cached, and a cached
   // body cannot read "today" — it would capture the day it first ran and keep
   // anchoring on it forever. So the caller resolves it and passes it down.
+  // `connection()` first: `new Date()` in `todayInOffset`'s default parameter
+  // is evaluated at call time, and without a request-time boundary the
+  // prerender's clock instrumentation aborts this render.
+  await connection();
   const context = createAiringContext(day, props.offsetMinutes);
 
   // One week-long fetch covers the rail AND the selected day — switching days

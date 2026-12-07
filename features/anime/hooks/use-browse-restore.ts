@@ -33,7 +33,7 @@ interface RestoreOptions {
   /** Pages currently mounted. */
   loadedPages: number;
   hasMore: boolean;
-  loadPage: (page: number) => Promise<unknown>;
+  loadPage: (page: number) => Promise<{ hasMore: boolean } | void>;
   setHasMore: (hasMore: boolean) => void;
   syncPage: (page: number) => void;
 }
@@ -138,13 +138,6 @@ export function useBrowseRestore({
   useEffect(() => {
     // Restoring a position is meaningful only once pages exist; on a first-ever
     // visit both are null/0 and this is a no-op.
-    (window as unknown as { __r?: unknown[] }).__r ??= [];
-    (window as unknown as { __r: unknown[] }).__r.push({
-      targetPages,
-      scrollY,
-      loadedPages,
-      hasMore,
-    });
     if (targetPages === null && scrollY <= 0) return;
     if (done.current) return;
 
@@ -166,9 +159,7 @@ export function useBrowseRestore({
       (result) => {
         // The restore path bypasses loadMore (and its hasMore bookkeeping), so
         // the flag has to be applied here or the sentinel outlives the list.
-        if (result && typeof result === "object" && "hasMore" in result) {
-          setHasMore((result as { hasMore: boolean }).hasMore);
-        }
+        if (result) setHasMore(result.hasMore);
         // Appending changed loadedPages, which retriggers this effect.
         if (!cancelled) busy.current = false;
       },

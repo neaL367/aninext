@@ -79,7 +79,11 @@ function BrowsePaginatorContent({
   // filtered-empty first page must not wedge infinite scroll for the rest of
   // the session.
   const [hasItems, setHasItems] = useState(initialResult.hasItems);
-  const loadedPagesRef = useRef(new Set([1]));
+  // One request per page, shared by both loaders: the sentinel's `loadMore`
+  // and the restore chain can ask for the same page while restore is still
+  // filling it. The old Set-guard ran *after* the await, so the duplicate was
+  // discarded but the Server Function call still went out.
+  const pageRequestsRef = useRef(new Map<number, Promise<BrowsePage>>([[1, initialPage]]));
   const gridRef = useRef<HTMLDivElement>(null);
 
   const storageKey = browseStateKey(collection, buildFilterHash(filters));
@@ -111,19 +115,27 @@ function BrowsePaginatorContent({
   }, [storageKey]);
 
   const loadPage = useCallback(
-    async (page: number) => {
-      const result = await renderBrowsePage(collection, filters, page, pageSize);
-      if (!loadedPagesRef.current.has(page)) {
-        loadedPagesRef.current.add(page);
-        // setState after unmount is a silent no-op (React 18+); the dup guard
-        // above is all the protection this needs.
-        setPages((prev) => [...prev, Promise.resolve(result)]);
-        if (result.hasItems) setHasItems(true);
-        // Persist depth at the moment it grows — an async event context, so no
-        // effect needed. Pages load sequentially, so page number == count.
-        writeBrowseState(storageKey, { n: page });
-      }
-      return result;
+    (page: number) => {
+      const cached = pageRequestsRef.current.get(page);
+      if (cached) return cached;
+
+      const request = renderBrowsePage(collection, filters, page, pageSize).then(
+        (result) => {
+          setPages((prev) => [...prev, Promise.resolve(result)]);
+          if (result.hasItems) setHasItems(true);
+          // Persist depth as it grows; pages load sequentially, so page number
+          // is the count.
+          writeBrowseState(storageKey, { n: page });
+          return result;
+        },
+        (error: unknown) => {
+          // A failed page stays retryable instead of being cached as rejected.
+          pageRequestsRef.current.delete(page);
+          throw error;
+        },
+      );
+      pageRequestsRef.current.set(page, request);
+      return request;
     },
     [collection, filters, pageSize, storageKey],
   );

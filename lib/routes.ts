@@ -13,8 +13,3 @@ import type { Route } from "next";
 export function animeHref(id: number): Route<string> {
   return `/anime/${id}` as Route<string>;
 }
-
-/** Canonical link to an airing day page. */
-export function airingDayHref(day: string): Route {
-  return `/airing/${day}` as Route;
-}

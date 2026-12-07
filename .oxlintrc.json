@@ -106,21 +106,6 @@
         //     change layout or semantics.
         "jsx-a11y/no-noninteractive-tabindex": "off",
         "jsx-a11y/heading-has-content": "off",
-        // Deliberately off, with evidence rather than convenience:
-        //
-        // no-noninteractive-tabindex - tabIndex={0} on the relations and airing
-        // scroll containers is how an overflow region is made
-        // keyboard-scrollable (WCAG 2.1.1). The rule does not model overflow.
-        //
-        // heading-has-content - components/ui/empty.tsx forwards children
-        // through {...props}, which the rule cannot see into.
-        //
-        // prefer-tag-over-role stays on and its hits are accepted in code:
-        // role="list" on a CSS-grid div, role="separator" on a hairline and
-        // role="group" on a tab strip are correct; the suggested tags would
-        // change layout or semantics.
-        "jsx-a11y/no-noninteractive-tabindex": "off",
-        "jsx-a11y/heading-has-content": "off",
         "react/rules-of-hooks": "error",
         "react/exhaustive-deps": "warn"
       },

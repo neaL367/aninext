@@ -8,27 +8,54 @@ import { cn } from "@/lib/utils";
 
 type Format = "time" | "date-time";
 
-function formatLabel(timestamp: number, format: Format, offsetMinutes?: number): string {
-  const options: Intl.DateTimeFormatOptions =
-    format === "time"
-      ? { hour: "2-digit", minute: "2-digit", hour12: false, hourCycle: "h23" }
-      : {
-          month: "short",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-          hourCycle: "h23",
-        };
+const TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  hourCycle: "h23",
+};
 
+const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  hourCycle: "h23",
+};
+
+// Formatter construction costs ~50x a format() call (measured), and this file
+// renders once per timestamp in the airing guide. The key space is the four
+// combinations below, so the cache is bounded.
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(
+  key: string,
+  options: Intl.DateTimeFormatOptions,
+  timeZone?: string,
+): Intl.DateTimeFormat {
+  let formatter = formatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(
+      "en-US",
+      timeZone === undefined ? options : { ...options, timeZone },
+    );
+    formatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+function formatLabel(timestamp: number, format: Format, offsetMinutes?: number): string {
+  const options = format === "time" ? TIME_OPTIONS : DATE_TIME_OPTIONS;
   const offset = normalizeOffset(offsetMinutes);
   if (offset !== undefined) {
     // Wall-clock in the offset's timezone: shift the instant so the offset
     // becomes UTC, then format as UTC.
-    const shifted = shiftEpochSecondsToOffset(timestamp, offset);
-    return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(shifted);
+    return getFormatter(`${format}:utc`, options, "UTC").format(
+      shiftEpochSecondsToOffset(timestamp, offset),
+    );
   }
-  return new Intl.DateTimeFormat("en-US", options).format(new Date(timestamp * 1000));
+  return getFormatter(`${format}:local`, options).format(new Date(timestamp * 1000));
 }
 
 function BrowserTime({

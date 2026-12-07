@@ -11,9 +11,6 @@ import type {
 
 export { formatFormat, formatStatus } from "./labels";
 
-/** Calendar arithmetic lives in `@/lib/date`; re-exported for media reads. */
-export { calendarDayToUtc, getLocalOffsetMinutes } from "@/lib/date";
-
 const STREAMING_SITES = [
   "crunchyroll",
   "netflix",

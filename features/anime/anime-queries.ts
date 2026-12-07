@@ -3,7 +3,7 @@ import { cacheTag, cacheLife } from "next/cache";
 
 import { anilistFetch } from "@/lib/anilist";
 import { AniListError } from "@/lib/anilist-errors";
-import { addDays, calendarDayFromEpoch, formatLocalDay, normalizeOffset } from "@/lib/date";
+import { addDays, calendarDayFromEpoch, normalizeOffset } from "@/lib/date";
 
 import { ANIME_CACHE } from "./anime-cache";
 import { getAiringDayBounds } from "./lib/airing";
@@ -489,6 +489,17 @@ const AIRING_DAY_QUERY = `
 const MAX_AIRING_PAGES = 6;
 const AIRING_PARALLEL_PAGES = 2;
 
+interface AiringPageData {
+  Page: {
+    pageInfo: { hasNextPage: boolean };
+    airingSchedules: (AiringScheduleNode | null)[];
+  };
+}
+
+function fetchAiringPage(start: number, end: number, page: number): Promise<AiringPageData> {
+  return anilistFetch<AiringPageData>(AIRING_DAY_QUERY, { start, end, page });
+}
+
 /** All schedules across [start, end) — used to derive accurate per-day counts. */
 export async function getAiringWeekItems(
   start: number,
@@ -503,12 +514,7 @@ export async function getAiringWeekItems(
   // Fetch page 1 first so a quiet week costs a single request, then fetch any
   // remaining pages in bounded parallel waves. The fetch client already caps
   // concurrency, so Promise.all can't fan out past that limit.
-  const first = await anilistFetch<{
-    Page: {
-      pageInfo: { hasNextPage: boolean };
-      airingSchedules: (AiringScheduleNode | null)[];
-    };
-  }>(AIRING_DAY_QUERY, { start, end, page: 1 });
+  const first = await fetchAiringPage(start, end, 1);
   allSchedules.push(...compact(first.Page.airingSchedules));
 
   let page = 2;
@@ -517,16 +523,7 @@ export async function getAiringWeekItems(
   while (hasNextPage && page <= MAX_AIRING_PAGES) {
     const waveSize = Math.min(AIRING_PARALLEL_PAGES, MAX_AIRING_PAGES - page + 1);
     const pages = Array.from({ length: waveSize }, (_, i) => page + i);
-    const results = await Promise.all(
-      pages.map((p) =>
-        anilistFetch<{
-          Page: {
-            pageInfo: { hasNextPage: boolean };
-            airingSchedules: (AiringScheduleNode | null)[];
-          };
-        }>(AIRING_DAY_QUERY, { start, end, page: p }),
-      ),
-    );
+    const results = await Promise.all(pages.map((p) => fetchAiringPage(start, end, p)));
 
     for (const data of results) allSchedules.push(...compact(data.Page.airingSchedules));
     hasNextPage = results[results.length - 1].Page.pageInfo.hasNextPage;
@@ -546,12 +543,12 @@ export async function getAiringWeekItems(
  */
 export async function getAiringWeek(
   day: string,
-  offsetMinutes?: number,
-  // The visitor's "today", resolved by the caller. It cannot be derived in here:
-  // a `'use cache'` body may not read the clock, and it was silently reaching
-  // for a value captured into the cache entry — so a cached week would keep
-  // anchoring on the day it was first computed.
-  today: string = formatLocalDay(),
+  offsetMinutes: number | undefined,
+  // The visitor's "today", resolved by the caller. It must stay required: a
+  // `'use cache'` body may not read the clock, and a default parameter would
+  // read it at call time anyway (and feed the cache key), so a cached week
+  // could keep anchoring on the day it was first computed.
+  today: string,
 ): Promise<{
   days: { day: string; count: number }[];
   schedules: Record<string, AiringScheduleNode[]>;

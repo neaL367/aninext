@@ -1,4 +1,7 @@
 import { MULTI_FILTER_KEYS, readFilters, type SearchParamSource } from "./filter-core";
+import { formatFilterValue } from "./labels";
+
+import type { AnimeFilters } from "../types/anime";
 
 /**
  * The UI view of a filter set.
@@ -79,8 +82,11 @@ export const FILTER_ORDER: FilterKey[] = [
  * `undefined`-based `AnimeFilters` to the empty-string defaults the inputs need.
  */
 export function getFilterState(searchParams: SearchParamReader): FilterState {
-  const filters = readFilters(searchParams);
+  return filterStateFromFilters(readFilters(searchParams));
+}
 
+/** The parsed route filters as the form view-model. */
+export function filterStateFromFilters(filters: AnimeFilters): FilterState {
   return {
     genre: filters.genre ?? [],
     format: filters.format ?? [],
@@ -91,6 +97,35 @@ export function getFilterState(searchParams: SearchParamReader): FilterState {
     search: filters.search ?? "",
     isAdult: filters.isAdult === true,
   };
+}
+
+export interface ActiveFilter {
+  key: FilterKey;
+  label: string;
+  value?: string;
+}
+
+/** Human-readable chips for a filter set. */
+export function getActiveFilters(state: FilterState): ActiveFilter[] {
+  const filters: ActiveFilter[] = [];
+  if (state.search) filters.push({ key: "search", label: state.search });
+  state.genre.forEach((value) => filters.push({ key: "genre", label: value, value }));
+  state.format.forEach((value) =>
+    filters.push({ key: "format", label: formatFilterValue(value), value }),
+  );
+  state.status.forEach((value) =>
+    filters.push({ key: "status", label: formatFilterValue(value), value }),
+  );
+  if (state.season) {
+    filters.push({
+      key: "season",
+      label: state.season.charAt(0) + state.season.slice(1).toLowerCase(),
+    });
+  }
+  if (state.year) filters.push({ key: "year", label: state.year });
+  if (state.country) filters.push({ key: "country", label: state.country });
+  if (state.isAdult) filters.push({ key: "isAdult", label: "18+" });
+  return filters;
 }
 
 export function getFacetFilterCount(state: FilterState): number {

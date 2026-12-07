@@ -501,7 +501,7 @@ All six route files are this ~15-line shell with only the `collection` string an
 | `CollectionNav`                              | Client                                                     | `usePathname()` for active-tab styling — doesn't need search params at all                                                                                                              |
 | `SearchBar`                                  | Client                                                     | `useSearchParams()` + `useSyncSearchParamToInput` (syncs uncontrolled input from the URL on mount/soft-nav), writes via `router.replace(..., { scroll: false })` inside `useTransition` |
 | `FilterSidebar`                              | Client                                                     | `useSearchParams()` directly — reads current filter state itself, writes the same way as `SearchBar`                                                                                    |
-| `ActiveFilters`                              | Client                                                     | `useSearchParams()`, removes one param at a time via `router.replace`                                                                                                                   |
+| `ActiveFilters`                              | Client                                                     | Receives the page's parsed `AnimeFilters`; removes one param at a time via `router.replace`                                                                                             |
 | `AnimeResults`                               | Server (async)                                             | Receives already-parsed `AnimeFilters`, fetches page 1                                                                                                                                  |
 | `BrowsePaginator` / `InfiniteScrollSentinel` | Client                                                     | See §3.8                                                                                                                                                                                |
 | `MediaCard`                                  | Server (parent) ↦ Client only for the hover-intent wrapper | `HoverPrefetchLink`                                                                                                                                                                     |
@@ -1339,7 +1339,7 @@ export interface AnimeFilters {
 
 - [ ] `app/**/page.tsx` files import only feature components + `Suspense`/`ErrorBoundary` — never `anime-queries` directly
 - [ ] Every collection page is synchronous; `searchParams.then()`, never `await searchParams`
-- [ ] `FilterSidebar`, `SearchBar`, `CollectionNav`, `ActiveFilters` read the URL via `useSearchParams()`/`usePathname()` themselves — **none of them receive `searchParams` as a server-passed prop**
+- [ ] `FilterSidebar`, `SearchBar`, `CollectionNav` read the URL via `useSearchParams()`/`usePathname()` themselves — **none of them receive `searchParams` as a server-passed prop** (`ActiveFilters` receives already-parsed `AnimeFilters`, not the raw route prop)
 - [ ] `AnimeResults`/`MediaGrid`/`AnimeHero` etc. own their `*Skeleton` in the same file, defined last
 - [ ] `anime-queries.ts` starts with `import 'server-only'`
 - [ ] There is no `anime-actions.ts` and no `FavoriteButton` anywhere in the tree
@@ -1361,7 +1361,7 @@ export interface AnimeFilters {
 3. `features/anime/anime-queries.ts` for `trending` only, plus `collection-config.ts` and `anime-cache.ts`.
 4. `/anime/trending` end-to-end: `AnimeResults`/`MediaGrid`/`MediaCard` + skeletons, `permanentRedirect` from `/anime`. Drive CLS to zero here before replicating.
 5. Remaining four collection routes — season/next-season math (studio filtering deliberately not stubbed; see §3.22).
-6. `SearchBar`/`FilterSidebar`/`ActiveFilters`, all reading `useSearchParams()` directly per §3.6.
+6. `SearchBar`/`FilterSidebar` read `useSearchParams()` directly per §3.6; `ActiveFilters` receives the parsed filters and keeps only the remove/clear actions.
 7. `BrowsePaginator` + `renderBrowsePage` Server Function + `InfiniteScrollSentinel`, Top100 cap.
 8. `CollectionNav` + `HoverPrefetchLink`, route-template shell prefetching, `Crossfade`/`PageTransition` wiring.
 9. Homepage (§2), reusing every browse component.

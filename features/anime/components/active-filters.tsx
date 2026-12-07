@@ -1,12 +1,17 @@
 "use client";
 
 import { useFilterActions } from "../hooks/use-filter-actions";
-import { useFilterState } from "../hooks/use-filter-state";
+import { filterStateFromFilters, getActiveFilters } from "../lib/filter-constants";
 import { FilterChip } from "./filter-button";
 
-export function ActiveFilters() {
+import type { AnimeFilters } from "../types/anime";
+
+export function ActiveFilters({ filters }: { filters: AnimeFilters }) {
   "use memo";
-  const { activeFilters } = useFilterState();
+  // The page already parsed the URL into filters, so this leaf never needs
+  // useSearchParams: chips render in the server pass, and only the actions
+  // (remove/clear) are client behavior.
+  const activeFilters = getActiveFilters(filterStateFromFilters(filters));
   const { removeFilter, clearAll, isPending } = useFilterActions();
 
   if (activeFilters.length === 0) return null;
@@ -36,17 +41,6 @@ export function ActiveFilters() {
       >
         Clear
       </button>
-    </div>
-  );
-}
-
-export function ActiveFiltersSkeleton() {
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border-soft pb-4">
-      <div className="shimmer h-3 w-10 rounded-[2px]" />
-      <div className="shimmer h-6 w-20 rounded-[2px]" />
-      <div className="shimmer h-6 w-24 rounded-[2px]" />
-      <div className="shimmer h-6 w-16 rounded-[2px]" />
     </div>
   );
 }

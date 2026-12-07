@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { PageTransition } from "@/components/ui/crossfade";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { GENRES } from "@/features/anime/anime-queries";
-import { ActiveFilters, ActiveFiltersSkeleton } from "@/features/anime/components/active-filters";
+import { ActiveFilters } from "@/features/anime/components/active-filters";
 import { AnimeResults } from "@/features/anime/components/anime-results";
 import { CollectionNav } from "@/features/anime/components/collection-nav";
 import { FilterSidebar, FilterSidebarSkeleton } from "@/features/anime/components/filter-sidebar";
@@ -77,9 +77,7 @@ export function BrowsePageResults({
 }) {
   return (
     <>
-      <Suspense fallback={<ActiveFiltersSkeleton />}>
-        <ActiveFilters />
-      </Suspense>
+      <ActiveFilters filters={filters} />
       <ErrorBoundary title="Results failed to load">
         <Suspense fallback={<MediaGridSkeleton count={20} />}>
           <AnimeResults collection={collection} filters={filters} />
