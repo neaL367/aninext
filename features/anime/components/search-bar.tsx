@@ -3,7 +3,8 @@
 import { SearchIcon, XIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { useDebouncedCallback } from "use-debounce";
+
+import { useDebouncedCallback } from "../hooks/use-debounced-callback";
 
 export function SearchBar() {
   "use memo";
