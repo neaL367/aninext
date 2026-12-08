@@ -77,6 +77,7 @@ features/
       airing.ts                     # Day windows; delegates date math to lib/date
       anime-nodes.ts                # Null-edge compaction at the data boundary
       collection-config.ts          # Per-collection AniList variables + copy
+      genres.ts                     # Closed AniList genre vocabulary (pure data)
       labels.ts  score.ts  season.ts  media-helpers.ts
     components/                     # Every section, card and control for /anime/*
 
@@ -1258,18 +1259,21 @@ export async function anilistFetch<T>(
 }
 ```
 
-AniList's public GraphQL endpoint has no API key; the rate limit is 90 requests/minute with burst limiting on top, and a 429 carries `X-RateLimit-Remaining`/`Retry-After`. Because every read in `anime-queries.ts` is `"use cache: remote"`, the number of _actual_ requests this client makes is bounded by cache misses across all users, not by traffic — the 90/min ceiling is realistically only a concern for the first visitor after a `cacheLife` expiry on a popular route, which the `rate_limited`/`outage` classification (§3.15) exists to degrade gracefully from.
+AniList's public GraphQL endpoint has no API key. Its budget is currently degraded to **30 requests/minute** (the documented public ceiling was 90), so `lib/anilist.ts` implements considerably more than the sketch above: request dedup by query+variables, a 3-slot concurrency queue, 300 ms start pacing, an adaptive sliding-window limiter (30 → 10/min), a shared 429 gate, jittered retries inside a 20 s network budget, and a circuit breaker that still lets joiners ride an in-flight request. Every read in `anime-queries.ts` is `"use cache: remote"`, so origin calls are bounded by cache misses across all users, not by traffic; the `rate_limited`/`outage` classification (§3.15) is the graceful-degradation path when the budget is still spent. The code in `lib/anilist.ts` is authoritative over this sketch.
 
 ### 6.2 Fragment Definitions
 
-A shared `MediaCardFields` fragment (id, title, coverImage, bannerImage, averageScore, popularity, format, episodes, status, season, seasonYear, genres) is reused across the homepage, all six browse queries, and the detail page's relations/recommendations queries — one definition, imported everywhere `MediaCard` needs data, so the card's prop shape and the fragment's field list can never drift apart.
+A shared `MEDIA_CARD_FIELDS` constant (id, title, coverImage, bannerImage, averageScore, popularity, format, episodes, status, season, seasonYear, genres, description, studios) is interpolated into every query that renders a card — the homepage and all six browse collections — so the grid and the home sections always ask for the same shape. Detail-page relations use their own slimmer fragment on purpose (see §4.5).
 
 ### 6.3 Cache Tag Contract (`features/anime/anime-cache.ts`)
 
 ```ts
 export const ANIME_CACHE = {
-  browseCollection: (collection: string, hash: string) =>
+  all: "anime", // root tag: drops every anime read
+  browse: (collection: AnimeCollection) => `anime:browse:${collection}` as const,
+  browseCollection: (collection: AnimeCollection, hash: string) =>
     `anime:browse:${collection}:${hash}` as const,
+  homeFeed: "anime:home:feed",
   detail: (id: number) => `anime:detail:${id}` as const,
   characters: (id: number) => `anime:characters:${id}` as const,
   staff: (id: number) => `anime:staff:${id}` as const,
@@ -1277,10 +1281,14 @@ export const ANIME_CACHE = {
     `anime:sub:${id}:${section}` as const,
   airingDay: (date: string, windowStart: number) =>
     `anime:airing:day:${date}:${windowStart}` as const,
+  airingWeekItems: (windowStart: number) =>
+    `anime:airing:day:week:${windowStart}:${windowStart}` as const,
+  airingWeek: (day: string, offsetMinutes: number) =>
+    `anime:airing:day:week:${day}:${offsetMinutes}` as const,
 } as const;
 ```
 
-No `favorites` / `watchlist` / `user-*` entries — there is nothing in this codebase that would ever call `updateTag()` on them, since there are no user mutations in scope at all. There is also no `genres` entry: AniList's genre list is a closed set of nineteen values served from the `GENRES` constant in `anime-queries.ts`, so it never costs an origin call and never needs expiring.
+No `favorites` / `watchlist` / `user-*` entries — there is nothing in this codebase that would ever call `updateTag()` on them, since there are no user mutations in scope at all. There is also no `genres` entry: AniList's genre list is a closed set of nineteen values served from the `GENRES` constant in `lib/genres.ts`, so it never costs an origin call and never needs expiring. `tests/anime-cache.test.ts` pins the exact strings, so renaming a tag is caught as the cache-contract change it is.
 
 ### 6.4 Type Definitions (`features/anime/types/anime.ts`)
 
@@ -1322,7 +1330,13 @@ export interface Media {
   studios?: { nodes: Studio[] };
 }
 
-export type AnimeCollection = "trending" | "popular" | "top100" | "upcoming" | "alltimepopular";
+export type AnimeCollection =
+  | "trending"
+  | "popular"
+  | "top100"
+  | "upcoming"
+  | "alltimepopular"
+  | "seasonal";
 
 export interface AnimeFilters {
   genre?: string[];
@@ -1347,6 +1361,8 @@ export interface AnimeFilters {
 - [ ] `anime-queries.ts` starts with `import 'server-only'`
 - [ ] There is no `anime-actions.ts` and no `FavoriteButton` anywhere in the tree
 - [ ] Every `getBrowseCollection`/detail-section read is `"use cache: remote"` with global + collection/id-scoped `cacheTag`s and a named `cacheLife`
+- [ ] Every cache tag is built through `ANIME_CACHE`; `tests/anime-cache.test.ts` pins the exact strings
+- [ ] No `"use cache"` body reads the clock: `today`, the home bucket and the current season arrive as arguments, and `getCollectionConfig` rejects `popular` without a caller-resolved season
 - [ ] `studio` is intentionally **not** parsed (see §3.22); when the `Studio.media` branch is built it must be exercised by a `?studio=` test case, not silently dropped
 - [ ] `/anime` uses `permanentRedirect`, not `redirect`
 - [ ] `top100`'s sentinel disables itself at 100 loaded items

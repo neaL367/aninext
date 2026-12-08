@@ -1,9 +1,11 @@
 import { io } from "next/cache";
 
 import { SourceErrorPanel } from "@/components/ui/source-error";
-import { GENRES, getHomeBucket, getHomeFeed, type HomeFeed } from "@/features/anime/anime-queries";
+import { getHomeBucket, getHomeFeed, type HomeFeed } from "@/features/anime/anime-queries";
 import { FILTER_ADULT_GENRES } from "@/features/anime/lib/filter-constants";
+import { GENRES } from "@/features/anime/lib/genres";
 import { safeRead } from "@/features/anime/lib/safe-read";
+import { getCurrentSeason } from "@/features/anime/lib/season";
 
 import { AiringHomeSection } from "./airing-home-section";
 import { HeroCarousel } from "./hero-carousel";
@@ -39,7 +41,9 @@ async function readHomeFeed(
   title: string,
 ): Promise<{ error: React.ReactNode; feed: HomeFeed | null }> {
   await io();
-  const result = await safeRead(() => getHomeFeed(getHomeBucket()));
+  // Both values are request-time inputs to the cached feed; resolving them here
+  // keeps the cached body free of clock reads and puts the season in its key.
+  const result = await safeRead(() => getHomeFeed(getHomeBucket(), getCurrentSeason()));
   if ("error" in result) {
     return { error: <SourceErrorPanel key={title} info={result.error} />, feed: null };
   }

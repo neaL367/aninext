@@ -2,7 +2,6 @@ import { Suspense } from "react";
 
 import { PageTransition } from "@/components/ui/crossfade";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
-import { GENRES } from "@/features/anime/anime-queries";
 import { ActiveFilters } from "@/features/anime/components/active-filters";
 import { AnimeResults } from "@/features/anime/components/anime-results";
 import { CollectionNav } from "@/features/anime/components/collection-nav";
@@ -14,6 +13,7 @@ import {
 } from "@/features/anime/components/mobile-filter-drawer";
 import { SearchBar, SearchBarFallback } from "@/features/anime/components/search-bar";
 import { COLLECTIONS } from "@/features/anime/lib/collection-config";
+import { GENRES } from "@/features/anime/lib/genres";
 
 import type { AnimeCollection, AnimeFilters } from "@/features/anime/types/anime";
 

@@ -10,7 +10,6 @@ import { getAiringDayBounds } from "./lib/airing";
 import { compact, compactEdges, compactRecommendations } from "./lib/anime-nodes";
 import { getCollectionConfig } from "./lib/collection-config";
 import { buildFilterHash } from "./lib/filter-core";
-import { getCurrentSeason } from "./lib/season";
 
 import type {
   AnimeCollection,
@@ -140,7 +139,11 @@ export async function getBrowseCollection(
 ) {
   "use cache: remote";
   const hash = buildFilterHash(filters);
-  cacheTag("anime", `anime:browse:${collection}`, ANIME_CACHE.browseCollection(collection, hash));
+  cacheTag(
+    ANIME_CACHE.all,
+    ANIME_CACHE.browse(collection),
+    ANIME_CACHE.browseCollection(collection, hash),
+  );
 
   const config = getCollectionConfig(collection, currentSeason);
   cacheLife(config.cacheLife as Parameters<typeof cacheLife>[0]);
@@ -241,12 +244,17 @@ export function getHomeBucket(now = Date.now()): number {
   return Math.floor(now / 3_600_000) * 3600;
 }
 
-export async function getHomeFeed(bucket: number): Promise<HomeFeed> {
+export async function getHomeFeed(
+  bucket: number,
+  // Resolved by the caller at request time. The season must be an argument,
+  // not a clock read in here: a cached body would otherwise keep serving the
+  // season that was current when the entry was first filled.
+  currentSeason: { season: string; seasonYear: number },
+): Promise<HomeFeed> {
   "use cache: remote";
-  cacheTag("anime", "anime:home:feed");
+  cacheTag(ANIME_CACHE.all, ANIME_CACHE.homeFeed);
   cacheLife("home");
 
-  const current = getCurrentSeason();
   const data = await anilistFetch<{
     trending: { media: Media[] };
     popular: { media: Media[] };
@@ -255,8 +263,8 @@ export async function getHomeFeed(bucket: number): Promise<HomeFeed> {
     top100: { media: Media[] };
     airing: { airingSchedules: AiringScheduleNode[] };
   }>(HOME_FEED_QUERY, {
-    season: current.season,
-    seasonYear: current.seasonYear,
+    season: currentSeason.season,
+    seasonYear: currentSeason.seasonYear,
     airingStart: bucket,
     airingEnd: bucket + 64_800,
   });
@@ -272,34 +280,9 @@ export async function getHomeFeed(bucket: number): Promise<HomeFeed> {
 }
 
 /**
- * AniList's genre list is a closed set of nineteen values, and it is the only
- * thing this app ever asked the API for that never changes in practice.
- *
- * It is a constant rather than a cached read: serving it from here removes an
- * origin call from every cold homepage and browse render — and one more thing
- * that can time out. Consumers that need a mutable list spread it themselves.
+ * AniList's genre list is a closed set of nineteen values; it lives in
+ * `lib/genres.ts` so components can import it without a server boundary.
  */
-export const GENRES = [
-  "Action",
-  "Adventure",
-  "Comedy",
-  "Drama",
-  "Ecchi",
-  "Fantasy",
-  "Hentai",
-  "Horror",
-  "Mahou Shoujo",
-  "Mecha",
-  "Music",
-  "Mystery",
-  "Psychological",
-  "Romance",
-  "Sci-Fi",
-  "Slice of Life",
-  "Sports",
-  "Supernatural",
-  "Thriller",
-] as const;
 
 const HERO_FIELDS = `
   id
@@ -411,7 +394,7 @@ export interface AnimePageBatch {
 export async function getAnimePageBatch(id: number): Promise<AnimePageBatch> {
   "use cache: remote";
   cacheTag(
-    "anime",
+    ANIME_CACHE.all,
     ANIME_CACHE.detail(id),
     ANIME_CACHE.characters(id),
     ANIME_CACHE.staff(id),
@@ -506,7 +489,7 @@ export async function getAiringWeekItems(
   end: number,
 ): Promise<AiringScheduleNode[]> {
   "use cache: remote";
-  cacheTag("anime", ANIME_CACHE.airingDay(`week:${start}`, start));
+  cacheTag(ANIME_CACHE.all, ANIME_CACHE.airingWeekItems(start));
   cacheLife("airing");
 
   const allSchedules: AiringScheduleNode[] = [];
@@ -565,7 +548,7 @@ export async function getAiringWeek(
   // The *derived* slice is cached, not just the raw week it is built from: the
   // day bucketing and the per-day counts depend on the visitor offset, so
   // recomputing them per request was this file's one read outside the contract.
-  cacheTag("anime", ANIME_CACHE.airingDay(`week:${day}`, offsetMinutes ?? -1));
+  cacheTag(ANIME_CACHE.all, ANIME_CACHE.airingWeek(day, offsetMinutes ?? -1));
   cacheLife("airing");
 
   const safeOffset = normalizeOffset(offsetMinutes);

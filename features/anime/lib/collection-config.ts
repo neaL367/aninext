@@ -1,5 +1,3 @@
-import { getCurrentSeason } from "./season";
-
 import type { AnimeCollection } from "@/features/anime/types/anime";
 import type { Metadata } from "next";
 
@@ -97,10 +95,21 @@ export const COLLECTION_NAV_ITEMS = COLLECTION_ORDER.map((id) => ({
 
 export function getCollectionConfig(
   collection: AnimeCollection,
-  currentSeason: { season: string; seasonYear: number } = getCurrentSeason(),
+  currentSeason?: { season: string; seasonYear: number },
 ): CollectionConfig {
   const config = COLLECTIONS[collection];
-  return collection === "popular" ? { ...config, ...currentSeason } : config;
+  if (collection === "popular") {
+    // The season is a caller-resolved value, deliberately not a default: this
+    // function runs inside `"use cache"`, and a default parameter reading the
+    // clock would freeze whichever season was current when the entry was
+    // created. Only `renderBrowsePage` needs this path, and it resolves the
+    // season at the request boundary.
+    if (!currentSeason) {
+      throw new Error("popular collection requires the request-resolved current season");
+    }
+    return { ...config, ...currentSeason };
+  }
+  return config;
 }
 
 export function getCollectionMetadata(collection: AnimeCollection): Metadata {
