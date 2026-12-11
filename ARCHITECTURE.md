@@ -4,7 +4,7 @@
 
 **Architecture target**: `next-beats` feature-sliced RSC pattern — pages compose, features own data, route props become plain values at the boundary.
 
-> **Status**: this is the original build plan, kept as design rationale. Where it and the code disagree, the code is authoritative; `README.md` describes the current app and `bun run verify` / `bun run build` are the executable checks. This document was reconciled with the implementation on 2026-12-03.
+> **Status**: this is the original build plan, kept as design rationale. Where it and the code disagree, the code is authoritative; `README.md` describes the current app and `bun run verify` / `bun run build` are the executable checks. This document was reconciled with the implementation on 2026-12-11.
 
 **Scope**: The full consumer-facing site — homepage, six browse collections, anime detail, airing schedule. **Read-only.** No auth, no user accounts, no favorites, no watchlist, no mutations of any kind. Every Server Function in this document exists to _render a page of results_, never to write data. If personalization is added later, it's a new phase with its own design, not a deferred stub living in this one.
 
@@ -854,7 +854,13 @@ All server components, each async and independently fetching. No client componen
 
 100% server. This is a direct consequence of removing favorites/watchlist from scope — the earlier draft's only client component on this page was a `FavoriteButton`.
 
-### 4.5 AniList Query Plan (see §4.6 for why it's split this way)
+### 4.5 AniList Query Plan (see §4.6 for the batching decision)
+
+> **Implemented deviation**: the live page uses one cached `AnimePageBatch` query
+> (`ANIME_PAGE_BATCH_QUERY` in `features/anime/anime-queries.ts`) that selects the
+> hero fields plus every connection below. The individual queries are kept here as the field contract
+> for each section, not as separate origin calls; splitting them again would
+> only add round trips against the 30 req/min upstream budget.
 
 ```graphql
 query AnimeHero($id: Int) {
@@ -1032,26 +1038,30 @@ query AnimeAiringSchedule($id: Int) {
 }
 ```
 
-### 4.6 Query Splitting Strategy
+### 4.6 Query Batching Strategy
 
-Every section below the hero is its **own** query hitting `Media(id: $id) { <one field> }`, not one giant query with every connection attached. AniList resolves each of these independently server-side regardless, but splitting them client-side into separate cached functions means:
+The original plan split every section below the hero into its own `Media(id: $id) { <one field> }` query. The implementation now makes **one** `AnimePageBatch` request that selects the hero fields and every connection together (`ANIME_PAGE_BATCH_QUERY` in `features/anime/anime-queries.ts`), cached as a single entry.
 
-- The hero (§4.5, first query) can be cached with a short-ish `cacheLife` while `characters`/`staff`/`relations` — which change even less often than the media's own metadata — get a longer one, independently.
-- A slow `reviews` or `recommendations` connection (paginated, potentially large) never blocks the hero's Suspense boundary from resolving.
-- Each section's Suspense fallback appears and resolves on its own schedule — this is the literal point of "split large queries into logical streams" from the original spec, now backed by a concrete query-per-section plan instead of a general principle.
+This is a deliberate degradation-mode tradeoff:
+
+- AniList is capped at 30 req/min. Six independent cached reads meant six origin calls on a cold detail page and six chances to queue behind the limiter; one batch keeps the page at one cold origin call.
+- The page still streams: `AnimeHeroSection` and `AnimeDetailBot` each resolve the same cache entry under their own `<Suspense>` boundary, so the skeleton split in `app/(browse)/anime/[id]/page.tsx` is preserved.
+- The per-section tags below are still attached to the batch, so a future move back to per-section entries does not need an invalidation redesign.
 
 ### 4.7 Cache Architecture
 
-| Section         | cacheTag                   | cacheLife  |
-| --------------- | -------------------------- | ---------- |
-| Hero            | `anime:detail:{id}`        | `home`     |
-| Characters      | `anime:characters:{id}`    | `static`   |
-| Staff           | `anime:staff:{id}`         | `static`   |
-| Relations       | `anime:sub:{id}:relations` | `static`   |
-| Recommendations | `anime:sub:{id}:recs`      | `home`     |
-| Airing schedule | `anime:sub:{id}:airing`    | `trending` |
+One `getAnimePageBatch(id)` entry carries the union of these tags and uses the `detail` profile:
 
-Per-ID tagging means a future need to force-refresh one title's data (e.g., after a correction) never has to touch any other title's cache.
+| Section         | Logical cacheTag           |
+| --------------- | -------------------------- |
+| Hero            | `anime:detail:{id}`        |
+| Characters      | `anime:characters:{id}`    |
+| Staff           | `anime:staff:{id}`         |
+| Relations       | `anime:sub:{id}:relations` |
+| Recommendations | `anime:sub:{id}:recs`      |
+| Airing schedule | `anime:sub:{id}:airing`    |
+
+Per-ID tagging means a future need to force-refresh one title's data (e.g., after a correction) never has to touch any other title's cache. Invalidating any one section tag currently drops the whole batch, which is acceptable for a batched read: the next request refills all sections from the same origin call.
 
 ### 4.8 Prefetch Architecture
 

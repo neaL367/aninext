@@ -19,6 +19,7 @@ import {
   isMultiFilter,
   type FacetFilterKey,
 } from "../lib/filter-constants";
+import { MAX_GENRE_FILTERS } from "../lib/filter-limits";
 import { AdultContentFilter } from "./adult-content-filter";
 import { FilterOptionGrid } from "./filter-button";
 import { FiltersHeader } from "./filters-header";
@@ -35,6 +36,8 @@ type FilterOptionSectionProps = {
   defaultOpen?: boolean;
   scroll?: boolean;
   multiple: boolean;
+  disabled?: boolean;
+  selectionLimit?: number;
   updateFilter: (key: OptionFilterKey, value: string | string[] | undefined) => void;
 };
 
@@ -123,6 +126,7 @@ export function FilterSidebarContent({
     selected: readonly string[];
     defaultOpen?: boolean;
     scroll?: boolean;
+    selectionLimit?: number;
   }> = [
     {
       key: "genre",
@@ -131,6 +135,7 @@ export function FilterSidebarContent({
       selected: filterState.genre,
       defaultOpen: true,
       scroll: true,
+      selectionLimit: MAX_GENRE_FILTERS,
     },
     {
       key: "format",
@@ -174,7 +179,7 @@ export function FilterSidebarContent({
   return (
     <aside
       className={cn(
-        mobile ? "flex w-full" : "hidden w-full lg:flex",
+        mobile ? "flex w-full" : "hidden w-full md:flex",
         "flex-col transition-opacity duration-200 data-[pending]:opacity-50",
       )}
       data-pending={isPending ? "" : undefined}
@@ -192,12 +197,15 @@ export function FilterSidebarContent({
             defaultOpen={section.defaultOpen}
             scroll={section.scroll}
             multiple={isMultiFilter(section.key)}
+            disabled={isPending}
+            selectionLimit={section.selectionLimit}
             updateFilter={updateFilter}
           />
         ))}
         <AdultContentFilter
           enabled={filterState.isAdult}
           open={adultOpen}
+          disabled={isPending}
           onOpenChange={setAdultOpen}
           onChange={setAdultContent}
         />
@@ -220,11 +228,14 @@ const FilterOptionSection = memo(function FilterOptionSection({
   defaultOpen = false,
   scroll = false,
   multiple,
+  disabled = false,
+  selectionLimit,
   updateFilter,
 }: FilterOptionSectionProps) {
   const count = multiple ? selected.length : Number(Boolean(selected[0]));
   const onToggle = useCallback(
     (value: string) => {
+      if (disabled) return;
       if (!multiple) {
         updateFilter(filterKey, value || undefined);
         return;
@@ -234,12 +245,19 @@ const FilterOptionSection = memo(function FilterOptionSection({
         : [...selected, value];
       updateFilter(filterKey, next.length ? next : undefined);
     },
-    [filterKey, multiple, selected, updateFilter],
+    [disabled, filterKey, multiple, selected, updateFilter],
   );
 
   return (
     <FilterSection id={filterKey} label={label} defaultOpen={defaultOpen} count={count}>
-      <FilterOptionGrid options={options} selected={selected} onToggle={onToggle} scroll={scroll} />
+      <FilterOptionGrid
+        options={options}
+        selected={selected}
+        onToggle={onToggle}
+        scroll={scroll}
+        disabled={disabled}
+        selectionLimit={selectionLimit}
+      />
     </FilterSection>
   );
 }, areFilterOptionsEqual);
@@ -251,6 +269,8 @@ function areFilterOptionsEqual(previous: FilterOptionSectionProps, next: FilterO
     previous.defaultOpen === next.defaultOpen &&
     previous.scroll === next.scroll &&
     previous.multiple === next.multiple &&
+    previous.disabled === next.disabled &&
+    previous.selectionLimit === next.selectionLimit &&
     previous.updateFilter === next.updateFilter &&
     sameOptions(previous.options, next.options) &&
     sameValues(previous.selected, next.selected)
@@ -288,7 +308,7 @@ function FilterSection({
 }) {
   "use memo";
   const [toggled, setToggled] = useState<boolean | null>(null);
-  // The desktop sidebar stays in the DOM behind `hidden lg:flex` while the
+  // The desktop sidebar stays in the DOM behind `hidden md:flex` while the
   // mobile drawer renders a second copy, so a constant id appeared twice and
   // aria-controls resolved to whichever copy came first.
   const uid = useId();
@@ -330,7 +350,7 @@ function FilterSection({
 
 export function FilterSidebarSkeleton() {
   return (
-    <aside className="hidden w-full flex-col gap-2 lg:flex">
+    <aside className="hidden w-full flex-col gap-2 md:flex">
       {Array.from({ length: 5 }).map((_, i) => (
         <div key={i} className="border-b border-border-soft py-3">
           <Skeleton className="h-4 w-20" />

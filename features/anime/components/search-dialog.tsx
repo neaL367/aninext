@@ -15,6 +15,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { COLLECTION_NAV_ITEMS } from "@/features/anime/lib/collection-config";
+import { MAX_SEARCH_CHARS } from "@/features/anime/lib/filter-limits";
 
 import type { AnimeCollection } from "@/features/anime/types/anime";
 import type { Route } from "next";
@@ -68,6 +69,7 @@ export function SearchDialog({
         <CommandInput
           aria-label="Search anime or choose a collection"
           autoComplete="off"
+          maxLength={MAX_SEARCH_CHARS}
           placeholder="Search anime"
           value={query}
           onValueChange={setQuery}

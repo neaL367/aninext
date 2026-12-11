@@ -27,13 +27,11 @@ describe("ANIME_CACHE", () => {
     expect(ANIME_CACHE.subSection(21, "relations")).toBe("anime:sub:21:relations");
   });
 
-  test("airing tags preserve the week and day contract", () => {
-    expect(ANIME_CACHE.airingDay("2026-12-08", 1_700_000_000)).toBe(
-      "anime:airing:day:2026-12-08:1700000000",
-    );
+  test("airing tags preserve the week contract", () => {
     expect(ANIME_CACHE.airingWeekItems(1_700_000_000)).toBe(
       "anime:airing:day:week:1700000000:1700000000",
     );
+    expect(ANIME_CACHE.airingDayItems(1_700_000_000)).toBe("anime:airing:day:full:1700000000");
     expect(ANIME_CACHE.airingWeek("2026-12-08", 420)).toBe("anime:airing:day:week:2026-12-08:420");
   });
 });

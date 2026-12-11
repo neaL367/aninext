@@ -32,6 +32,15 @@ bun run dev
 
 Open [http://localhost:3000](http://localhost:3000). The homepage, six browse collections (`/anime/trending`, `/anime/popular`, `/anime/top100`, `/anime/upcoming`, `/anime/alltimepopular`, `/anime/seasonal`), anime detail pages, and the airing schedule all read live AniList data.
 
+## Next 16.5 tooling
+
+```bash
+bun run analyze     # next build --analyze: production bundle report
+bun run dev         # Request Insights is enabled for dev requests
+```
+
+`experimental.requestInsights` records per-request server timelines in the Next.js DevTools overlay; `bun run analyze` writes the bundle report from the same compilation as the production build.
+
 ## Stack
 
 - **[Next.js 16.5](https://nextjs.org/)**: App Router, Cache Components, Server Functions, Instant Navigations

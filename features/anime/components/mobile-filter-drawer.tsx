@@ -40,7 +40,7 @@ export function MobileFilterDrawer({
           <Button
             variant="outline"
             size="sm"
-            className="h-10 rounded-[2px] border-border-soft font-mono text-[0.8125rem] uppercase tracking-[0.14em] lg:hidden"
+            className="h-10 rounded-[2px] border-border-soft font-mono text-[0.8125rem] uppercase tracking-[0.14em] md:hidden"
           />
         }
       >

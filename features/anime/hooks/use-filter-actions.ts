@@ -1,7 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useTransition, useCallback } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useTransition, useCallback, useEffect } from "react";
+
+import {
+  clearPendingSearchIfCommitted,
+  currentSearch,
+  forgetSearch,
+  rememberSearch,
+} from "../lib/pending-search";
 
 import type { FilterKey } from "../lib/filter-constants";
 
@@ -9,11 +16,26 @@ type FilterValue = string | string[] | undefined;
 
 export function useFilterActions() {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+
+  // Query state is scoped to one collection. Never carry a pending filter from
+  // /anime/trending into /anime/popular after a full route change.
+  useEffect(() => {
+    forgetSearch();
+  }, [pathname]);
+
+  // `router.replace()` is async; a second fast click must merge onto the first
+  // request instead of the stale committed URL.
+  useEffect(() => {
+    clearPendingSearchIfCommitted(searchParams);
+  }, [searchParams]);
 
   const navigate = useCallback(
     (params: URLSearchParams) => {
       const query = params.toString();
+      rememberSearch(query);
       startTransition(() => {
         router.replace(query ? `?${query}` : "?", { scroll: false });
       });
@@ -23,7 +45,7 @@ export function useFilterActions() {
 
   const updateFilter = useCallback(
     (key: FilterKey, value: FilterValue) => {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(currentSearch());
       params.delete(key);
       if (value) {
         if (Array.isArray(value)) {
@@ -39,7 +61,7 @@ export function useFilterActions() {
 
   const removeFilter = useCallback(
     (key: FilterKey, value?: string) => {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(currentSearch());
       if (value) {
         const values = params.getAll(key).filter((v) => v !== value);
         params.delete(key);

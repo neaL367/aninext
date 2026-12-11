@@ -26,11 +26,11 @@ export const ANIME_CACHE = {
   staff: (id: number) => `anime:staff:${id}` as const,
   subSection: (id: number, section: "relations" | "recs" | "airing") =>
     `anime:sub:${id}:${section}` as const,
-  airingDay: (date: string, windowStart: number) =>
-    `anime:airing:day:${date}:${windowStart}` as const,
   /** Raw week fetch used to derive the per-day counts. */
   airingWeekItems: (windowStart: number) =>
     `anime:airing:day:week:${windowStart}:${windowStart}` as const,
+  /** Complete day fetch used when the week cap is reached. */
+  airingDayItems: (windowStart: number) => `anime:airing:day:full:${windowStart}` as const,
   /** Offset-derived per-day slice of that week. */
   airingWeek: (day: string, offsetMinutes: number) =>
     `anime:airing:day:week:${day}:${offsetMinutes}` as const,

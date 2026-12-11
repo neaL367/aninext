@@ -20,56 +20,76 @@ const MAX_QUEUE_WAIT_MS = 10_000;
 const MAX_RATE_LIMIT_WAIT_MS = 10_000;
 
 const MAX_CONCURRENT = 3;
-let activeRequestCount = 0;
-const requestQueue: (() => void)[] = [];
 
 // Degraded upstream: 30 req/min. Pace request starts so bursts can't burn the
 // whole window at once, and gate all starts behind a shared 429 backoff.
 const MIN_START_INTERVAL_MS = 300;
-let lastRequestStartMs = 0;
-let rateLimitedUntilMs = 0;
 
 // Sliding window rate limiter (adaptive limit starting at 30, floor 10, ceiling 30)
-const requestLog: number[] = [];
 const WINDOW_MS = 60_000;
 const MIN_LIMIT = 10;
 const MAX_LIMIT = 30;
-let effectiveLimit = 30;
-let lastLimitAdjustMs = 0;
 const RECOVERY_INTERVAL_MS = 120_000;
 
-// Circuit Breaker state
-const failureTimestamps: number[] = [];
+// Circuit breaker
 const FAILURE_WINDOW_MS = 30_000;
 const FAILURE_THRESHOLD = 12;
 const OPEN_DURATION_MS = 12_000;
 const MAX_OPEN_DURATION_MS = 60_000;
-let circuitOpenUntil = 0; // epoch ms; 0 = closed
-let isHalfOpen = false;
-let currentOpenDurationMs = OPEN_DURATION_MS;
-
 const MAX_WORTH_RETRYING_MS = 8_000;
 
-const inFlightMap = new Map<string, Promise<unknown>>();
+interface AniListRuntimeState {
+  activeRequestCount: number;
+  requestQueue: (() => void)[];
+  lastRequestStartMs: number;
+  rateLimitedUntilMs: number;
+  requestLog: number[];
+  effectiveLimit: number;
+  lastLimitAdjustMs: number;
+  failureTimestamps: number[];
+  circuitOpenUntil: number;
+  isHalfOpen: boolean;
+  currentOpenDurationMs: number;
+  inFlightMap: Map<string, Promise<unknown>>;
+  originStats: { requests: number; retries429: number; dedupHits: number; circuitOpens: number };
+}
 
-// Dev-only origin pressure stats: proves whether the per-instance limiter
-// (#3) actually holds under real browsing, before tuning it blindly.
-// Zero prod impact — gated on NODE_ENV and throttled to one line.
-const originStats = { requests: 0, retries429: 0, dedupHits: 0, circuitOpens: 0 };
+// `globalThis` so every server bundle/module copy in this process shares one
+// budget. This is still a per-process brake, not a cross-instance quota; the
+// shared `"use cache: remote"` entries are what keep origin traffic bounded
+// across serverless instances.
+const globalForAniList = globalThis as typeof globalThis & {
+  __aniNextAniListState?: AniListRuntimeState;
+};
+const state = (globalForAniList.__aniNextAniListState ??= {
+  activeRequestCount: 0,
+  requestQueue: [],
+  lastRequestStartMs: 0,
+  rateLimitedUntilMs: 0,
+  requestLog: [],
+  effectiveLimit: 30,
+  lastLimitAdjustMs: 0,
+  failureTimestamps: [],
+  circuitOpenUntil: 0,
+  isHalfOpen: false,
+  currentOpenDurationMs: OPEN_DURATION_MS,
+  inFlightMap: new Map<string, Promise<unknown>>(),
+  originStats: { requests: 0, retries429: 0, dedupHits: 0, circuitOpens: 0 },
+});
 
 function noteOriginEvent(event: "request" | "retry429" | "dedupHit" | "circuitOpen") {
   if (process.env.NODE_ENV === "production") return;
-  if (event === "request") originStats.requests += 1;
-  else if (event === "retry429") originStats.retries429 += 1;
-  else if (event === "dedupHit") originStats.dedupHits += 1;
-  else originStats.circuitOpens += 1;
+  if (event === "request") state.originStats.requests += 1;
+  else if (event === "retry429") state.originStats.retries429 += 1;
+  else if (event === "dedupHit") state.originStats.dedupHits += 1;
+  else state.originStats.circuitOpens += 1;
   // Logged every 20th request and on every circuit open, so the totals are the
   // true running counts but the line itself is a sample, not every event.
-  if (originStats.requests % 20 === 0 || event === "circuitOpen") {
+  if (state.originStats.requests % 20 === 0 || event === "circuitOpen") {
     console.debug(
-      `[AniList] origin pressure (sampled): ${originStats.requests} req, ` +
-        `${originStats.retries429} 429-retries, ${originStats.dedupHits} dedup hits, ` +
-        `${originStats.circuitOpens} circuit opens (limit ${effectiveLimit}/min)`,
+      `[AniList] origin pressure (sampled): ${state.originStats.requests} req, ` +
+        `${state.originStats.retries429} 429-retries, ${state.originStats.dedupHits} dedup hits, ` +
+        `${state.originStats.circuitOpens} circuit opens (limit ${state.effectiveLimit}/min)`,
     );
   }
 }
@@ -84,8 +104,8 @@ function jitter(ms: number) {
 
 async function respectLocalBudget(): Promise<void> {
   const now = Date.now();
-  if (now < rateLimitedUntilMs) {
-    const gateRemaining = rateLimitedUntilMs - now;
+  if (now < state.rateLimitedUntilMs) {
+    const gateRemaining = state.rateLimitedUntilMs - now;
     if (gateRemaining > MAX_RATE_LIMIT_WAIT_MS) {
       throw new AniListError(
         "AniList rate limit hit",
@@ -97,24 +117,24 @@ async function respectLocalBudget(): Promise<void> {
     await wait(gateRemaining);
     return;
   }
-  const sinceLastStart = now - lastRequestStartMs;
-  if (lastRequestStartMs > 0 && sinceLastStart < MIN_START_INTERVAL_MS) {
+  const sinceLastStart = now - state.lastRequestStartMs;
+  if (state.lastRequestStartMs > 0 && sinceLastStart < MIN_START_INTERVAL_MS) {
     await wait(MIN_START_INTERVAL_MS - sinceLastStart);
     return respectLocalBudget();
   }
-  while (requestLog.length > 0 && now - (requestLog[0] ?? 0) > WINDOW_MS) {
-    requestLog.shift();
+  while (state.requestLog.length > 0 && now - (state.requestLog[0] ?? 0) > WINDOW_MS) {
+    state.requestLog.shift();
   }
-  if (requestLog.length >= effectiveLimit) {
-    const oldest = requestLog[0] ?? now;
+  if (state.requestLog.length >= state.effectiveLimit) {
+    const oldest = state.requestLog[0] ?? now;
     const rawWait = WINDOW_MS - (now - oldest) + Math.floor(Math.random() * 50) + 10;
     const waitMs = Math.min(rawWait, 1500);
     await wait(waitMs);
     return respectLocalBudget();
   }
   const stamped = Date.now();
-  requestLog.push(stamped);
-  lastRequestStartMs = stamped;
+  state.requestLog.push(stamped);
+  state.lastRequestStartMs = stamped;
 }
 
 function retryAfterSeconds(headers: Headers, fallback: number) {
@@ -147,85 +167,88 @@ function toNetworkError(error: unknown, status?: number): AniListError {
 }
 
 function onSuccess() {
-  failureTimestamps.length = 0;
-  circuitOpenUntil = 0;
-  isHalfOpen = false;
-  currentOpenDurationMs = OPEN_DURATION_MS;
+  state.failureTimestamps.length = 0;
+  state.circuitOpenUntil = 0;
+  state.isHalfOpen = false;
+  state.currentOpenDurationMs = OPEN_DURATION_MS;
 
   const now = Date.now();
-  if (now - lastLimitAdjustMs > RECOVERY_INTERVAL_MS && effectiveLimit < MAX_LIMIT) {
-    effectiveLimit = Math.min(MAX_LIMIT, effectiveLimit + 5);
-    lastLimitAdjustMs = now;
+  if (now - state.lastLimitAdjustMs > RECOVERY_INTERVAL_MS && state.effectiveLimit < MAX_LIMIT) {
+    state.effectiveLimit = Math.min(MAX_LIMIT, state.effectiveLimit + 5);
+    state.lastLimitAdjustMs = now;
   }
 }
 
 function onRateLimitHit(retryAfterSeconds?: number) {
-  effectiveLimit = Math.max(MIN_LIMIT, Math.floor(effectiveLimit * 0.7));
-  lastLimitAdjustMs = Date.now();
+  state.effectiveLimit = Math.max(MIN_LIMIT, Math.floor(state.effectiveLimit * 0.7));
+  state.lastLimitAdjustMs = Date.now();
   // Shared gate: one 429 pauses every queued request, not just the unlucky one.
   const retryAfterMs =
     typeof retryAfterSeconds === "number" && Number.isFinite(retryAfterSeconds)
       ? retryAfterSeconds * 1000
       : 5000;
   const gateMs = Math.min(Math.max(retryAfterMs, 1000), 30_000);
-  rateLimitedUntilMs = Math.max(rateLimitedUntilMs, Date.now() + gateMs);
+  state.rateLimitedUntilMs = Math.max(state.rateLimitedUntilMs, Date.now() + gateMs);
   // Always logged, not just in dev: a 429 burst is exactly the production signal
   // that the origin budget is being overspent, and Vercel captures console.warn.
   console.warn(
-    `[AniList] rate limited: pausing ${Math.round(gateMs / 1000)}s, local limit now ${effectiveLimit}/min`,
+    `[AniList] rate limited: pausing ${Math.round(gateMs / 1000)}s, local limit now ${state.effectiveLimit}/min`,
   );
 }
 
 function onUltimateFailure() {
   const now = Date.now();
-  failureTimestamps.push(now);
-  while (failureTimestamps.length > 0 && now - failureTimestamps[0] > FAILURE_WINDOW_MS) {
-    failureTimestamps.shift();
+  state.failureTimestamps.push(now);
+  while (
+    state.failureTimestamps.length > 0 &&
+    now - state.failureTimestamps[0] > FAILURE_WINDOW_MS
+  ) {
+    state.failureTimestamps.shift();
   }
 
-  if (failureTimestamps.length >= FAILURE_THRESHOLD || isHalfOpen) {
-    circuitOpenUntil = now + currentOpenDurationMs;
+  if (state.failureTimestamps.length >= FAILURE_THRESHOLD || state.isHalfOpen) {
+    state.circuitOpenUntil = now + state.currentOpenDurationMs;
     noteOriginEvent("circuitOpen");
     console.error(
-      `[AniList] circuit opened for ${Math.round(currentOpenDurationMs / 1000)}s after repeated failures`,
+      `[AniList] circuit opened for ${Math.round(state.currentOpenDurationMs / 1000)}s after repeated failures`,
     );
-    failureTimestamps.length = 0;
-    isHalfOpen = false;
-    currentOpenDurationMs = Math.min(MAX_OPEN_DURATION_MS, currentOpenDurationMs * 2);
+    state.failureTimestamps.length = 0;
+    state.isHalfOpen = false;
+    state.currentOpenDurationMs = Math.min(MAX_OPEN_DURATION_MS, state.currentOpenDurationMs * 2);
   }
 }
 
 function checkCircuitBreaker() {
   const now = Date.now();
-  if (circuitOpenUntil > now) {
-    const remainingSec = Math.ceil((circuitOpenUntil - now) / 1000);
+  if (state.circuitOpenUntil > now) {
+    const remainingSec = Math.ceil((state.circuitOpenUntil - now) / 1000);
     throw new AniListError("AniList is temporarily unavailable", "circuit_open", remainingSec);
   }
-  if (circuitOpenUntil > 0) {
-    circuitOpenUntil = 0;
-    isHalfOpen = true;
+  if (state.circuitOpenUntil > 0) {
+    state.circuitOpenUntil = 0;
+    state.isHalfOpen = true;
   }
 }
 
 async function track<T>(run: () => Promise<T>): Promise<T> {
   let acquired = false;
-  if (activeRequestCount >= MAX_CONCURRENT) {
+  if (state.activeRequestCount >= MAX_CONCURRENT) {
     await new Promise<void>((resolve, reject) => {
       const wake = () => {
         clearTimeout(timer);
         resolve();
       };
       const timer = setTimeout(() => {
-        const index = requestQueue.indexOf(wake);
-        if (index !== -1) requestQueue.splice(index, 1);
+        const index = state.requestQueue.indexOf(wake);
+        if (index !== -1) state.requestQueue.splice(index, 1);
         reject(new AniListError("AniList request queue is full", "network"));
       }, MAX_QUEUE_WAIT_MS);
-      requestQueue.push(wake);
+      state.requestQueue.push(wake);
     });
     // A wake() hands its slot over; a timeout never did.
     acquired = true;
   } else {
-    activeRequestCount += 1;
+    state.activeRequestCount += 1;
     acquired = true;
   }
 
@@ -233,12 +256,12 @@ async function track<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } finally {
     // Only a caller that holds a slot may release one. Releasing on a queue
-    // timeout dropped activeRequestCount below the real in-flight count, so the
+    // timeout dropped state.activeRequestCount below the real in-flight count, so the
     // next request skipped the queue while MAX_CONCURRENT were still running.
     if (acquired) {
-      const next = requestQueue.shift();
+      const next = state.requestQueue.shift();
       if (next) next();
-      else activeRequestCount -= 1;
+      else state.activeRequestCount -= 1;
     }
   }
 }
@@ -255,7 +278,7 @@ export async function anilistFetch<T>(
   // while the breaker is open, and joining its promise costs nothing. Checking
   // the breaker first meant a joiner was turned away with `circuit_open` while
   // the identical call was in flight and about to return data.
-  const existing = inFlightMap.get(key);
+  const existing = state.inFlightMap.get(key);
   if (existing) {
     noteOriginEvent("dedupHit");
     return existing as Promise<T>;
@@ -410,9 +433,9 @@ export async function anilistFetch<T>(
     // Each attempt is bounded by what is left of the network budget instead.
     return attempt(retries);
   })().finally(() => {
-    inFlightMap.delete(key);
+    state.inFlightMap.delete(key);
   });
 
-  inFlightMap.set(key, promise);
+  state.inFlightMap.set(key, promise);
   return promise;
 }

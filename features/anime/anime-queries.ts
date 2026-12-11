@@ -3,7 +3,12 @@ import { cacheTag, cacheLife } from "next/cache";
 
 import { anilistFetch } from "@/lib/anilist";
 import { AniListError } from "@/lib/anilist-errors";
-import { addDays, calendarDayFromEpoch, normalizeOffset } from "@/lib/date";
+import {
+  addDays,
+  calendarDayFromEpoch,
+  calendarDayFromEpochLocal,
+  normalizeOffset,
+} from "@/lib/date";
 
 import { ANIME_CACHE } from "./anime-cache";
 import { getAiringDayBounds } from "./lib/airing";
@@ -469,8 +474,13 @@ const AIRING_DAY_QUERY = `
 // capped 5000 for single-day windows), so day counts are derived by fetching a
 // week's schedules once and bucketing by day in getAiringWeek.
 
-const MAX_AIRING_PAGES = 6;
+// 10 pages = 500 schedules/week. Measured weeks are well under that (a sample
+// week was 109), while the old 6-page (300) cap was the first thing a busy
+// season could hit. If even 500 is exceeded, getAiringWeek re-fetches the
+// selected day on its own so the visible timeline is complete.
+const MAX_AIRING_PAGES = 10;
 const AIRING_PARALLEL_PAGES = 2;
+const MAX_AIRING_DAY_PAGES = 6;
 
 interface AiringPageData {
   Page: {
@@ -483,11 +493,13 @@ function fetchAiringPage(start: number, end: number, page: number): Promise<Airi
   return anilistFetch<AiringPageData>(AIRING_DAY_QUERY, { start, end, page });
 }
 
+interface AiringWeekItems {
+  items: AiringScheduleNode[];
+  truncated: boolean;
+}
+
 /** All schedules across [start, end) — used to derive accurate per-day counts. */
-export async function getAiringWeekItems(
-  start: number,
-  end: number,
-): Promise<AiringScheduleNode[]> {
+export async function getAiringWeekItems(start: number, end: number): Promise<AiringWeekItems> {
   "use cache: remote";
   cacheTag(ANIME_CACHE.all, ANIME_CACHE.airingWeekItems(start));
   cacheLife("airing");
@@ -521,7 +533,36 @@ export async function getAiringWeekItems(
     );
   }
 
-  return allSchedules;
+  return { items: allSchedules, truncated: hasNextPage };
+}
+
+/**
+ * Complete selected-day fetch used only when the week response was capped.
+ * This keeps the visible timeline correct even if the week counts are short.
+ */
+export async function getAiringDayItems(start: number, end: number): Promise<AiringScheduleNode[]> {
+  "use cache: remote";
+  cacheTag(ANIME_CACHE.all, ANIME_CACHE.airingDayItems(start));
+  cacheLife("airing");
+
+  const items: AiringScheduleNode[] = [];
+  let page = 1;
+  let hasNextPage = true;
+
+  while (hasNextPage && page <= MAX_AIRING_DAY_PAGES) {
+    const data = await fetchAiringPage(start, end, page);
+    items.push(...compact(data.Page.airingSchedules));
+    hasNextPage = data.Page.pageInfo.hasNextPage;
+    page += 1;
+  }
+
+  if (hasNextPage) {
+    console.warn(
+      `[airing] day ${start}..${end} hit MAX_AIRING_DAY_PAGES (${MAX_AIRING_DAY_PAGES}); timeline is truncated`,
+    );
+  }
+
+  return items;
 }
 
 /**
@@ -561,17 +602,38 @@ export async function getAiringWeek(
     return { days: days.map((d) => ({ day: d, count: 0 })), schedules: {} };
   }
 
-  const offset = safeOffset ?? 0;
-  const weekItems = await getAiringWeekItems(bounds.start, bounds.start + 86400 * 7);
+  const { items: weekItems, truncated } = await getAiringWeekItems(
+    bounds.start,
+    bounds.start + 86400 * 7,
+  );
 
   const counts = new Array<number>(7).fill(0);
   const schedules: Record<string, AiringScheduleNode[]> = {};
   for (const s of weekItems) {
-    const dayStr = calendarDayFromEpoch(s.airingAt, offset);
+    // Match the zone the window was fetched in: a visitor offset when known,
+    // otherwise the runtime's zone (see calendarDayFromEpochLocal).
+    const dayStr =
+      safeOffset === undefined
+        ? calendarDayFromEpochLocal(s.airingAt)
+        : calendarDayFromEpoch(s.airingAt, safeOffset);
     const idx = days.indexOf(dayStr);
     if (idx >= 0) counts[idx] += 1;
     (schedules[dayStr] ??= []).push(s);
   }
+
+  if (truncated) {
+    // The week cap only affects the counts; the selected day is the part the
+    // reader actually sees, so fetch it separately rather than render a
+    // silently incomplete timeline.
+    const selectedBounds = getAiringDayBounds(day, safeOffset);
+    if (selectedBounds) {
+      const selectedIndex = days.indexOf(day);
+      const daySchedules = await getAiringDayItems(selectedBounds.start, selectedBounds.end);
+      if (selectedIndex >= 0) counts[selectedIndex] = daySchedules.length;
+      schedules[day] = daySchedules;
+    }
+  }
+
   for (const d of days) schedules[d] ??= [];
 
   return {

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   addDays,
   calendarDayFromEpoch,
+  calendarDayFromEpochLocal,
   calendarDayNow,
   calendarDayToUtc,
   epochSecondsForDayStart,
@@ -153,6 +154,13 @@ describe("calendarDayFromEpoch", () => {
     const epoch = Date.UTC(2026, 8, 13, 3, 0, 0) / 1000;
     expect(calendarDayFromEpoch(epoch, 0)).toBe("2026-09-13");
     expect(calendarDayFromEpoch(epoch, NEW_YORK)).toBe("2026-09-12");
+  });
+
+  test("reads the runtime's zone for the no-offset fallback", () => {
+    // Build the instant from local fields, then read it back the same way; the
+    // assertion is timezone-independent and proves the two paths agree.
+    const localMidnight = new Date(2026, 8, 13, 0, 0, 0);
+    expect(calendarDayFromEpochLocal(localMidnight.getTime() / 1000)).toBe("2026-09-13");
   });
 });
 

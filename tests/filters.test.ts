@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { getFilterState } from "@/features/anime/lib/filter-constants";
-import { buildFilterHash, readFilters } from "@/features/anime/lib/filter-core";
+import { buildFilterHash, normalizeFilters, readFilters } from "@/features/anime/lib/filter-core";
+import { MAX_GENRE_FILTERS, MAX_SEARCH_CHARS } from "@/features/anime/lib/filter-limits";
+import { GENRES } from "@/features/anime/lib/genres";
 import { parseFilters } from "@/features/anime/lib/parse-filters";
 
 /**
@@ -120,6 +122,49 @@ describe("readFilters", () => {
     expect(readFilters(urlSource({ year: "2101" })).year).toBeUndefined();
     expect(readFilters(urlSource({ year: "1900" })).year).toBe(1900);
     expect(readFilters(urlSource({ year: "2100" })).year).toBe(2100);
+  });
+
+  test("only accepts AniList's closed genre vocabulary", () => {
+    expect(readFilters(urlSource({ genre: ["Action", "NotAGenre", "Sci-Fi"] })).genre).toEqual([
+      "Action",
+      "Sci-Fi",
+    ]);
+  });
+
+  test("caps free-text values so cache keys stay bounded", () => {
+    const search = "x".repeat(MAX_SEARCH_CHARS + 50);
+    const genres = GENRES.slice(0, MAX_GENRE_FILTERS + 3);
+
+    expect(readFilters(urlSource({ search })).search).toBe("x".repeat(MAX_SEARCH_CHARS));
+    expect(readFilters(urlSource({ genre: [...genres] })).genre).toHaveLength(MAX_GENRE_FILTERS);
+  });
+
+  test("normalizes action arguments as untrusted data", () => {
+    expect(normalizeFilters(null)).toEqual({});
+    expect(normalizeFilters("genre=Action")).toEqual({});
+    expect(
+      normalizeFilters({
+        genre: ["Action", 7, { evil: true }, "BadGenre"],
+        format: ["TV", "NOPE"],
+        season: "SUMMER",
+        year: 2026,
+        country: "JP",
+        search: `  ${"y".repeat(MAX_SEARCH_CHARS + 10)}  `,
+        isAdult: true,
+        studio: "Mappa",
+      }),
+    ).toEqual({
+      genre: ["Action"],
+      format: ["TV"],
+      season: "SUMMER",
+      year: 2026,
+      country: "JP",
+      search: "y".repeat(MAX_SEARCH_CHARS),
+      isAdult: true,
+    });
+
+    // Explicit false is meaningful and must survive the round trip.
+    expect(normalizeFilters({ isAdult: false })).toEqual({ isAdult: false });
   });
 });
 

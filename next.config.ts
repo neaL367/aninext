@@ -43,6 +43,9 @@ const nextConfig: NextConfig = {
     // so repeat views and crawler hits stop paying for it.
     inlineCss: false,
     turbopackRustReactCompiler: true,
+    // Dev-only: records per-request server timelines (compilation, data
+    // fetching, render) in the Next.js DevTools overlay. No production impact.
+    requestInsights: true,
   },
   async headers() {
     // A page cannot be fresher than the data behind it: the collections

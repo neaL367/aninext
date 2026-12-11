@@ -37,6 +37,11 @@ let instanceCounter = 0;
 
 /** A module instance with pristine rate-limit and circuit-breaker state. */
 async function freshClient(): Promise<AnilistModule> {
+  // The limiter deliberately lives on globalThis so every bundle copy in one
+  // server process shares it. Tests therefore have to clear the process-global
+  // object before loading a fresh module instance.
+  delete (globalThis as typeof globalThis & { __aniNextAniListState?: unknown })
+    .__aniNextAniListState;
   const specifier = `../lib/anilist.ts?fresh=${instanceCounter++}`;
   return (await import(specifier)) as AnilistModule;
 }

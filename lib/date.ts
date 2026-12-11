@@ -89,6 +89,18 @@ export function calendarDayFromEpoch(epochSeconds: number, offsetMinutes: number
   return formatUtcDay(shiftEpochSecondsToOffset(epochSeconds, offsetMinutes));
 }
 
+/**
+ * Calendar day of an epoch second in the runtime's own zone.
+ *
+ * Only for the fallback where no visitor offset is known: `getAiringDayBounds`
+ * anchors that window to server-local midnight, so bucketing must use the same
+ * zone. Production runs UTC (where this equals the zero-offset path); local dev
+ * on a non-UTC machine would otherwise fetch one day and bucket another.
+ */
+export function calendarDayFromEpochLocal(epochSeconds: number): string {
+  return formatLocalDay(new Date(epochSeconds * 1000));
+}
+
 /** Current calendar day (YYYY-MM-DD) in the offset's zone. */
 export function calendarDayNow(offsetMinutes: number, now: Date = new Date()): string {
   return formatUtcDay(shiftToOffset(now, offsetMinutes));

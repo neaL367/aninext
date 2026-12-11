@@ -19,11 +19,13 @@ import { cn } from "@/lib/utils";
 export function AdultContentFilter({
   enabled,
   open,
+  disabled = false,
   onOpenChange,
   onChange,
 }: {
   enabled: boolean;
   open: boolean;
+  disabled?: boolean;
   onOpenChange: (open: boolean) => void;
   onChange: (enabled: boolean) => void;
 }) {
@@ -35,8 +37,9 @@ export function AdultContentFilter({
       <button
         type="button"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => onOpenChange(!open)}
-        className="flex min-h-8 w-full items-center gap-2 text-left focus-ring"
+        className="flex min-h-8 w-full items-center gap-2 text-left focus-ring disabled:pointer-events-none disabled:opacity-50"
       >
         <ChevronDownIcon
           className={cn(
@@ -58,6 +61,7 @@ export function AdultContentFilter({
           <span className="text-xs text-muted-foreground">Include mature titles</span>
           <Switch
             checked={enabled}
+            disabled={disabled}
             onCheckedChange={(checked: boolean) => {
               if (checked) setConfirmOpen(true);
               else onChange(false);
@@ -76,6 +80,7 @@ export function AdultContentFilter({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              disabled={disabled}
               onClick={() => {
                 setConfirmOpen(false);
                 onChange(true);

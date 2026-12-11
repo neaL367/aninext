@@ -1,7 +1,9 @@
 import { io } from "next/cache";
+import { cookies } from "next/headers";
 
 import { SourceErrorPanel } from "@/components/ui/source-error";
 import { getHomeBucket, getHomeFeed, type HomeFeed } from "@/features/anime/anime-queries";
+import { parseAiringOffset } from "@/features/anime/lib/airing";
 import { FILTER_ADULT_GENRES } from "@/features/anime/lib/filter-constants";
 import { GENRES } from "@/features/anime/lib/genres";
 import { safeRead } from "@/features/anime/lib/safe-read";
@@ -43,7 +45,11 @@ async function readHomeFeed(
   await io();
   // Both values are request-time inputs to the cached feed; resolving them here
   // keeps the cached body free of clock reads and puts the season in its key.
-  const result = await safeRead(() => getHomeFeed(getHomeBucket(), getCurrentSeason()));
+  // Resolve the season in the visitor's zone, matching /anime/seasonal and the
+  // popular collection's own request-time resolution.
+  const cookieOffset = (await cookies()).get("tz_offset")?.value;
+  const currentSeason = getCurrentSeason(parseAiringOffset(cookieOffset));
+  const result = await safeRead(() => getHomeFeed(getHomeBucket(), currentSeason));
   if ("error" in result) {
     return { error: <SourceErrorPanel key={title} info={result.error} />, feed: null };
   }

@@ -11,22 +11,26 @@ export function FilterButton({
   onClick,
   children,
   className,
+  disabled = false,
 }: {
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-pressed={active}
       className={cn(
         "flex min-h-8 min-w-0 items-center justify-start rounded-[2px] px-2 py-1 text-left font-mono text-[0.8125rem] leading-tight transition-colors focus-ring",
         active
           ? "bg-signal text-white"
           : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
+        "disabled:pointer-events-none disabled:opacity-40",
         className,
       )}
     >
@@ -40,11 +44,16 @@ export function FilterOptionGrid({
   selected,
   onToggle,
   scroll = false,
+  disabled = false,
+  selectionLimit,
 }: {
   options: readonly FilterOption[];
   selected: readonly string[];
   onToggle: (value: string) => void;
   scroll?: boolean;
+  disabled?: boolean;
+  /** Maximum selected values for a multi-select section. */
+  selectionLimit?: number;
 }) {
   // A single-select grid carries its "Any" placeholder as an empty value, so
   // `selected.includes("")` was true on a pristine page and the clear option
@@ -52,6 +61,8 @@ export function FilterOptionGrid({
   const hasSelection = options.some(
     (option) => option.value !== "" && selected.includes(option.value),
   );
+  const selectedCount = selected.filter((value) => value !== "").length;
+  const atLimit = selectionLimit !== undefined && selectedCount >= selectionLimit;
 
   return (
     <div
@@ -60,16 +71,23 @@ export function FilterOptionGrid({
         scroll && "max-h-[min(18rem,45vh)] overflow-y-auto pr-1 scrollbar-thin",
       )}
     >
-      {options.map((option) => (
-        <FilterButton
-          key={option.value}
-          active={option.value === "" ? !hasSelection : selected.includes(option.value)}
-          onClick={() => onToggle(option.value)}
-          className="w-full"
-        >
-          <span className="truncate">{option.label}</span>
-        </FilterButton>
-      ))}
+      {options.map((option) => {
+        const active = option.value === "" ? !hasSelection : selected.includes(option.value);
+        // Keep selected chips actionable at the limit so a reader can swap a
+        // genre out; only the unchecked extras become unavailable.
+        const blocked = disabled || (atLimit && !active && option.value !== "");
+        return (
+          <FilterButton
+            key={option.value}
+            active={active}
+            onClick={() => onToggle(option.value)}
+            disabled={blocked}
+            className="w-full"
+          >
+            <span className="truncate">{option.label}</span>
+          </FilterButton>
+        );
+      })}
     </div>
   );
 }
@@ -78,10 +96,12 @@ export function FilterChip({
   label,
   onRemove,
   className,
+  disabled = false,
 }: {
   label: string;
   onRemove: () => void;
   className?: string;
+  disabled?: boolean;
 }) {
   "use memo";
   return (
@@ -95,7 +115,8 @@ export function FilterChip({
       <button
         type="button"
         onClick={onRemove}
-        className="flex size-4 shrink-0 items-center justify-center rounded-[2px] text-muted-foreground transition-colors hover:bg-signal hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-signal"
+        disabled={disabled}
+        className="flex size-4 shrink-0 items-center justify-center rounded-[2px] text-muted-foreground transition-colors hover:bg-signal hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-signal disabled:pointer-events-none disabled:opacity-40"
         aria-label={`Remove ${label}`}
       >
         <XIcon className="size-2.5" />

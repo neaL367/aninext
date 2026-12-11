@@ -1,23 +1,32 @@
 "use client";
 
 import { SearchIcon, XIcon } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { useDebouncedCallback } from "../hooks/use-debounced-callback";
+import { MAX_SEARCH_CHARS } from "../lib/filter-limits";
+import {
+  clearPendingSearchIfCommitted,
+  currentSearch,
+  forgetSearch,
+  rememberSearch,
+} from "../lib/pending-search";
 
 export function SearchBar() {
   "use memo";
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const [value, setValue] = useState(searchParams.get("search") ?? "");
 
   const updateSearch = useCallback(
     (nextValue: string) => {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(currentSearch());
       if (nextValue.trim()) params.set("search", nextValue.trim());
       else params.delete("search");
       const query = params.toString();
+      rememberSearch(query);
       router.replace(query ? `?${query}` : "?", { scroll: false });
     },
     [router],
@@ -25,7 +34,12 @@ export function SearchBar() {
   const debouncedUpdate = useDebouncedCallback(updateSearch, 300);
 
   useEffect(() => {
+    forgetSearch();
+  }, [pathname]);
+
+  useEffect(() => {
     setValue(searchParams.get("search") ?? "");
+    clearPendingSearchIfCommitted(searchParams);
   }, [searchParams]);
 
   useEffect(() => {
@@ -54,6 +68,7 @@ export function SearchBar() {
           type="search"
           name="search"
           autoComplete="off"
+          maxLength={MAX_SEARCH_CHARS}
           value={value}
           placeholder="Search anime"
           className="h-full w-full min-w-0 bg-transparent px-2.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"

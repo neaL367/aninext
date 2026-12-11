@@ -1,3 +1,5 @@
+import { MAX_GENRE_FILTERS, MAX_SEARCH_CHARS } from "./filter-limits";
+import { GENRES } from "./genres";
 import { SEASONS } from "./season";
 
 import type { AnimeFilters } from "@/features/anime/types/anime";
@@ -87,7 +89,9 @@ function uniqueValues(values: readonly string[]): string[] {
 export function readFilters(source: SearchParamSource): AnimeFilters {
   const filters: AnimeFilters = {};
 
-  const genre = uniqueValues(source.getAll("genre"));
+  const genre = uniqueValues(source.getAll("genre"))
+    .filter((value) => isOneOf(value, GENRES))
+    .slice(0, MAX_GENRE_FILTERS);
   if (genre.length) filters.genre = genre;
 
   const format = uniqueValues(source.getAll("format")).filter((value) =>
@@ -109,7 +113,7 @@ export function readFilters(source: SearchParamSource): AnimeFilters {
   const country = source.get("country") ?? "";
   if (FILTER_COUNTRIES.some(({ value }) => value === country)) filters.country = country;
 
-  const search = (source.get("search") ?? "").trim();
+  const search = (source.get("search") ?? "").trim().slice(0, MAX_SEARCH_CHARS);
   if (search) filters.search = search;
 
   const isAdult = source.get("isAdult");
@@ -117,6 +121,45 @@ export function readFilters(source: SearchParamSource): AnimeFilters {
   else if (isAdult === "false") filters.isAdult = false;
 
   return filters;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function scalarString(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  // `AnimeFilters` uses real numbers/booleans for year and isAdult, while the
+  // URL reader speaks strings; the adapter normalises those two shapes without
+  // accepting arbitrary objects.
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "boolean") return String(value);
+  return null;
+}
+
+function stringValues(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string");
+  }
+  const single = scalarString(value);
+  return single === null ? [] : [single];
+}
+
+/**
+ * Runtime validation for values that crossed the Server Action boundary.
+ *
+ * TypeScript types disappear before the client serialises action arguments, so
+ * `filters` there is untrusted data. Re-run it through the same parser as the
+ * URL doors, dropping non-strings and capping free-text fields, so a crafted
+ * action call cannot create an unbounded cache key or forward junk to AniList.
+ */
+export function normalizeFilters(value: unknown): AnimeFilters {
+  if (!isRecord(value)) return {};
+
+  return readFilters({
+    get: (name) => scalarString(value[name]),
+    getAll: (name) => stringValues(value[name]),
+  });
 }
 
 /**

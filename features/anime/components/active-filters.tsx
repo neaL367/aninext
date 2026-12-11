@@ -21,6 +21,7 @@ export function ActiveFilters({ filters }: { filters: AnimeFilters }) {
       role="region"
       aria-label="Active filters"
       aria-live="polite"
+      aria-busy={isPending}
       data-pending={isPending ? "" : undefined}
       className="flex flex-wrap items-center gap-2 border-b border-border-soft pb-4 transition-opacity data-[pending]:opacity-50"
     >
@@ -31,13 +32,15 @@ export function ActiveFilters({ filters }: { filters: AnimeFilters }) {
         <FilterChip
           key={`${item.key}-${item.value ?? index}`}
           label={item.label}
+          disabled={isPending}
           onRemove={() => removeFilter(item.key, item.value)}
         />
       ))}
       <button
         type="button"
         onClick={clearAll}
-        className="ml-1 font-mono text-[0.75rem] uppercase tracking-[0.12em] text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-ring"
+        disabled={isPending}
+        className="ml-1 font-mono text-[0.75rem] uppercase tracking-[0.12em] text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-ring disabled:pointer-events-none disabled:opacity-40"
       >
         Clear
       </button>
